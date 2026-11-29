@@ -86,13 +86,56 @@ class TreeTests(unittest.TestCase):
         # The port was made against a.c with an extra include the vendor does not have.
         patch = Path(self._tmp.name, "port.patch")
         patch.write_text(
-            "diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,5 +1,6 @@\n #include <a.h>\n #include <b.h>\n"
-            " #include <missing.h>\n+#include <susfs_def.h>\n \n int main(void)\n"
+            "diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,5 +1,6 @@\n #include <missing.h>\n #include <b.h>\n"
+            " #include <c.h>\n+#include <susfs_def.h>\n \n int main(void)\n"
             "diff --git a/b.c b/b.c\n--- a/b.c\n+++ b/b.c\n@@ -1,3 +1,4 @@\n int one;\n int two;\n+int susfs;\n int three;\n")
         fuzzed = port.apply_port(self.src, patch, Path(self._tmp.name))
-        self.assertEqual(fuzzed, ["a.c"])
+        self.assertEqual(len(fuzzed), 1)
+        self.assertTrue(fuzzed[0].startswith("a.c"), fuzzed)
         self.assertIn("#include <susfs_def.h>", (self.src / "a.c").read_text())
         self.assertIn("int susfs;", (self.src / "b.c").read_text())
+
+    def test_port_hunk_with_an_extra_line_inside_its_context_applies_with_reduced_context(self):
+        self.write("k.c", "int a(void)\n{\n\tint tmp;\n\n\tdown();\n\textra_device_call();\n\tcopy();\n\tup();\n}\n"
+                          "int z;\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text(
+            "diff --git a/k.c b/k.c\n--- a/k.c\n+++ b/k.c\n@@ -1,8 +1,14 @@\n int a(void)\n {\n \tint tmp;\n \n"
+            "+#ifdef CONFIG_KSU_SUSFS_X\n+\tprepare();\n+#endif\n \tdown();\n \tcopy();\n"
+            "+#ifdef CONFIG_KSU_SUSFS_X\n+\tspoof();\n+#endif\n \tup();\n }\n")
+        result = port.apply_port(self.src, patch, Path(self._tmp.name))
+        text = (self.src / "k.c").read_text()
+        self.assertEqual(len(result), 1)
+        self.assertIn("reduced_context", result[0])
+        self.assertIn("\tprepare();", text)
+        self.assertIn("\tspoof();", text)
+        self.assertIn("extra_device_call();", text)
+
+    def test_reduce_context_cuts_change_groups_with_correct_counts(self):
+        reject = ("@@ -10,9 +20,11 @@ fn\n a\n b\n c\n+x\n d\n e\n f\n g\n h\n+y\n i\n")
+        reduced = port.reduce_context(reject, "f.c", context=1)
+        self.assertIn("@@ -12,2 +22,3 @@\n c\n+x\n d\n", reduced)
+        self.assertIn("@@ -17,2 +28,3 @@\n h\n+y\n i\n", reduced)
+        adjacent = port.reduce_context("@@ -1,4 +1,5 @@\n a\n+x\n b\n+y\n c\n", "f.c", context=1)
+        self.assertEqual(adjacent.count("@@ -"), 2)
+
+    def test_near_rule_skips_include_only_hunks(self):
+        hunks = [{"new_start": 10, "new_count": 1, "old": [], "new": ["x"], "no_newline": False},
+                 {"new_start": 12, "new_count": 1, "old": [], "new": ["#include <linux/fs_parser.h>"],
+                  "no_newline": False},
+                 {"new_start": 14, "new_count": 1, "old": ["a"], "new": ["b"], "no_newline": False}]
+        self.assertEqual(port.near_hunks(hunks, {0}, 12), {2})
+
+    def test_port_hunk_whose_line_next_to_the_insertion_differs_is_refused_not_guessed(self):
+        self.write("a.c", "#include <a.h>\n#include <b.h>\n#include <c.h>\n\nint main(void)\n{\n\treturn 0;\n}\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text("diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,5 +1,6 @@\n #include <a.h>\n #include <b.h>\n"
+                         " #include <missing.h>\n+#include <susfs_def.h>\n \n int main(void)\n")
+        with self.assertRaises(Blocked):
+            port.apply_port(self.src, patch, Path(self._tmp.name))
+        self.assertNotIn("susfs_def", (self.src / "a.c").read_text())
 
     def test_port_patch_that_cannot_apply_blocks(self):
         self.write("a.c", "int x;\n")

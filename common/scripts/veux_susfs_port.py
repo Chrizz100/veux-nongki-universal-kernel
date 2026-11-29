@@ -229,6 +229,8 @@ def strip_tree(src, skip=()):
 
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
 MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|\bsus_\w|\b\w+_sus_\w|AS_FLAGS_SUS|BIT_SUS")
+MAX_FUZZ = 2      # fuzz 3 would drop all three context lines of a default hunk: placement by line number only
+MAX_OFFSET = 400  # a hunk found further from its expected line than this is not accepted
 NEAR_LINES = 12  # unmarked hunks this close to a SUSFS hunk are part of the same restructure
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -291,6 +293,8 @@ def near_hunks(hunks, picked, radius):
     for index, hunk in enumerate(hunks):
         if index in picked or hunk["no_newline"]:
             continue
+        if all(l.lstrip().startswith("#include") for l in hunk["old"] + hunk["new"]):
+            continue  # a changed include is more likely a real stable/device change than SUSFS restructuring
         low, high = hunk["new_start"], hunk["new_start"] + hunk["new_count"]
         if any(low <= end + radius and high >= start - radius for start, end in spans):
             near.add(index)
@@ -410,11 +414,32 @@ def apply_port(src, patch, work):
         require(name in sections, f"unknown failing file: {name}")
         piece = work / (name.replace("/", "_") + ".patch")
         piece.write_text(sections[name])
-        done = subprocess.run(["patch", "-p1", "-F3", "-N", "--no-backup-if-mismatch", "-i", str(piece)], cwd=src,
-                              capture_output=True, text=True)
+        done = run_patch(src, piece, MAX_FUZZ)
+        notes = patch_notes(done.stdout)
         if done.returncode != 0:
-            rejected.append(describe_rejects(src, name, done.stdout))
-            continue
+            reject = Path(src, name + ".rej")
+            retry = None
+            if reject.is_file():
+                saved_reject = work / (name.replace("/", "_") + ".rej")
+                shutil.copy2(reject, saved_reject)
+                snapshot = Path(src, name).read_bytes()
+                for context in (2, 1):
+                    again = work / (name.replace("/", "_") + f".reduced{context}.patch")
+                    again.write_text(reduce_context(saved_reject.read_text(errors="surrogateescape"), name, context))
+                    retry = run_patch(src, again, 0)  # exact context only: no fuzz on shrunken hunks
+                    if retry.returncode == 0:
+                        notes = {**notes, "reduced_context": context, **{k: max(v, patch_notes(retry.stdout)[k])
+                                                                        for k, v in notes.items() if isinstance(v, int)}}
+                        break
+                    Path(src, name).write_bytes(snapshot)
+                    shutil.copy2(saved_reject, reject)
+            if retry is None or retry.returncode != 0:
+                rejected.append(describe_rejects(src, name, done.stdout) + (" ## reduced-context retry: " +
+                                " ".join(l for l in retry.stdout.splitlines() if "FAILED" in l) if retry else ""))
+                continue
+            reject.unlink(missing_ok=True)
+        require(notes["max_offset"] <= MAX_OFFSET, f"{name}: hunk placed {notes['max_offset']} lines from its "
+                                                   f"expected position")
         text = Path(src, name).read_text()
         have = {}
         for line in text.splitlines():
@@ -424,11 +449,56 @@ def apply_port(src, patch, work):
             need[line] = need.get(line, 0) + 1
         missing = [l for l, n in need.items() if have.get(l, 0) < n]
         require(not missing, f"{name}: fuzzed port apply lost added lines: {missing[:3]}")
-        fuzzed.append(name)
+        detail = ", ".join(f"{k} {v}" for k, v in notes.items() if v)
+        fuzzed.append(f"{name} ({detail})" if detail else name)
     require(not rejected, "fuzzed port apply failed: " + " || ".join(rejected))
     for path in src.rglob("*"):
         require(path.suffix not in (".rej", ".orig") or ".git" in path.parts, f"unresolved patch output: {path}")
     return fuzzed
+
+
+def run_patch(src, piece, fuzz):
+    return subprocess.run(["patch", "-p1", f"-F{fuzz}", "-N", "--no-backup-if-mismatch", "-i", str(piece)], cwd=src,
+                          capture_output=True, text=True)
+
+
+def patch_notes(output):
+    """Largest fuzz and line offset GNU patch reported while placing hunks."""
+    fuzz = [int(n) for n in re.findall(r"with fuzz (\d+)", output)]
+    offset = [abs(int(n)) for n in re.findall(r"offset (-?\d+) lines?", output)]
+    return {"max_fuzz": max(fuzz, default=0), "max_offset": max(offset, default=0)}
+
+
+def reduce_context(reject_text, name, context=2):
+    """Re-cut rejected hunks into their change groups with `context` lines on each side.
+
+    A port made for slightly different code (an extra local variable between two context lines) fails as one
+    big hunk but applies as separate small ones; the caller still proves every added line is present.
+    """
+    out = [f"--- a/{name}\n", f"+++ b/{name}\n"]
+    for hunk in re.split(r"(?m)^(?=@@ )", reject_text)[1:]:
+        head, *body = hunk.rstrip("\n").split("\n")
+        m = HUNK.match(head)
+        old_at, new_at = int(m.group(1)), int(m.group(3))
+        rows = [(l[:1], l[1:]) for l in body if l[:1] in (" ", "-", "+")]
+        changed = [i for i, (tag, _) in enumerate(rows) if tag != " "]
+        groups = []
+        for i in changed:
+            if groups and i - groups[-1][1] == 1:  # only directly adjacent changes stay one group
+                groups[-1][1] = i
+            else:
+                groups.append([i, i])
+        for first, last in groups:
+            low, high = max(first - context, 0), min(last + context + 1, len(rows))
+            before = rows[:low]
+            old_start = old_at + sum(1 for tag, _ in before if tag in " -")
+            new_start = new_at + sum(1 for tag, _ in before if tag in " +")
+            piece = rows[low:high]
+            old_count = sum(1 for tag, _ in piece if tag in " -")
+            new_count = sum(1 for tag, _ in piece if tag in " +")
+            out.append(f"@@ -{old_start},{old_count} +{new_start},{new_count} @@\n")
+            out.extend(f"{tag}{text}\n" for tag, text in piece)
+    return "".join(out)
 
 
 def describe_rejects(src, name, output):
