@@ -226,9 +226,10 @@ def probe_susfs_port(args):
     lines = [f"### SUSFS port probe {args.kernel}: {report['status']}", "", "| Step | Result | Detail |", "|---|---|---|"]
     for name, row in report["steps"].items():
         detail = {k: v for k, v in row.items() if k != "status" and v not in ([], {}, "")}
-        lines.append(f"| {name} | {row['status']} | `{json.dumps(detail)[:900]}` |")
+        lines.append(f"| {name} | {row['status']} | `{json.dumps(detail)[:500]}` |")
     text = "\n".join(lines) + "\n"
     print(text)
+    print("FULL-REPORT " + json.dumps(report))
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as handle:

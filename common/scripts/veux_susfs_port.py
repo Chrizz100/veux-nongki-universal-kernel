@@ -17,6 +17,7 @@ Recipe, in the order the port authors use it:
 The caller then lets the BakaSU hook contract (veux_bakasu_host_hooks) decide.
 """
 from pathlib import Path
+import json
 import re
 import shutil
 import subprocess
@@ -388,14 +389,16 @@ def apply_port(src, patch, work):
                          capture_output=True, text=True)
     require(run.returncode == 0, "port patch apply failed: " + run.stderr[:300])
     sections = split_patch(patch.read_text())
-    fuzzed = []
+    fuzzed, rejected = [], []
     for name in failed:
         require(name in sections, f"unknown failing file: {name}")
         piece = work / (name.replace("/", "_") + ".patch")
         piece.write_text(sections[name])
         done = subprocess.run(["patch", "-p1", "-F3", "-N", "--no-backup-if-mismatch", "-i", str(piece)], cwd=src,
                               capture_output=True, text=True)
-        require(done.returncode == 0, f"{name}: fuzzed port apply failed: {done.stdout[-300:]}")
+        if done.returncode != 0:
+            rejected.append(describe_rejects(src, name, done.stdout))
+            continue
         text = Path(src, name).read_text()
         have = {}
         for line in text.splitlines():
@@ -406,9 +409,24 @@ def apply_port(src, patch, work):
         missing = [l for l, n in need.items() if have.get(l, 0) < n]
         require(not missing, f"{name}: fuzzed port apply lost added lines: {missing[:3]}")
         fuzzed.append(name)
+    require(not rejected, "fuzzed port apply failed: " + " || ".join(rejected))
     for path in src.rglob("*"):
         require(path.suffix not in (".rej", ".orig") or ".git" in path.parts, f"unresolved patch output: {path}")
     return fuzzed
+
+
+def describe_rejects(src, name, output):
+    """Readable account of the hunks `patch` could not place: the hunk and where its anchor lines occur."""
+    reject = Path(src, name + ".rej")
+    body = reject.read_text(errors="replace") if reject.is_file() else ""
+    tree = Path(src, name).read_text(errors="replace").split("\n")
+    parts = [f"{name}: " + " ".join(l for l in output.splitlines() if "FAILED" in l or "failed" in l)]
+    for hunk in re.split(r"(?m)^(?=@@ )", body)[1:4]:
+        head, *lines = hunk.rstrip("\n").split("\n")
+        anchors = [l[1:] for l in lines if l[:1] in (" ", "-") and l[1:].strip()][:3]
+        where = {a.strip()[:60]: [i + 1 for i, l in enumerate(tree) if l.strip() == a.strip()][:4] for a in anchors}
+        parts.append(head + " | " + " / ".join(l[:110] for l in lines[:14]) + " | anchors in tree: " + json.dumps(where))
+    return " ## ".join(parts)
 
 
 def run_hook_script(src, script):
@@ -454,7 +472,7 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
             status = detail.pop("status", "PASS")
             report["steps"][name] = {"status": status, **detail}
         except Exception as exc:  # diagnostic: every failure is a finding
-            report["steps"][name] = {"status": "FAIL", "reason": f"{type(exc).__name__}: {exc}"[:600]}
+            report["steps"][name] = {"status": "FAIL", "reason": f"{type(exc).__name__}: {exc}"[:6000]}
 
     def bring_bakasu():
         for target in (vendor_kernel, *mirrors):

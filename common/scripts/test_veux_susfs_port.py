@@ -99,8 +99,10 @@ class TreeTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
         patch = Path(self._tmp.name, "port.patch")
         patch.write_text("diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,3 +1,4 @@\n one\n two\n+three\n four\n")
-        with self.assertRaises(Blocked):
+        with self.assertRaises(Blocked) as raised:
             port.apply_port(self.src, patch, Path(self._tmp.name))
+        self.assertIn("anchors in tree", str(raised.exception))
+        self.assertIn("a.c", str(raised.exception))
 
     def test_strip_tree_names_every_unparseable_file_and_the_opening_line(self):
         self.write("fs/ok.c", "#ifdef CONFIG_KSU\nx\n#endif\n")
