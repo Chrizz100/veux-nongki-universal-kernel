@@ -54,7 +54,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel "${{ matrix.kernel }}" --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel "${{ matrix.kernel }}" --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}" --overlays "$RUNNER_TEMP/veux-overlays/${{ matrix.kernel }}" --jobs "$(nproc)"
     - name: Keep the build evidence
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -64,6 +64,7 @@ jobs:
           ${{ runner.temp }}/veux-public/${{ matrix.kernel }}/
           ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/*.json
           ${{ runner.temp }}/veux-targets/*.json
+          ${{ runner.temp }}/veux-overlays/${{ matrix.kernel }}/
         if-no-files-found: ignore
         retention-days: 14
         compression-level: 0
