@@ -178,6 +178,28 @@ class TreeTests(unittest.TestCase):
         self.assertNotIn("susfs", text)
         self.assertIn("line3 stable fix", text)
 
+    def test_restore_takes_the_endif_of_a_restored_conditional_too(self):
+        vendor = "".join(f"line{i}\n" for i in range(1, 21))
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        lines = vendor.split("\n")
+        lines.insert(12, "#endif")                                 # no marker on this line
+        lines[9] = "line10\n#ifdef CONFIG_KSU_SUSFS\nsusfs_call();"  # marked opener
+        lines[4] = "line5 stable fix"                              # unrelated, stays
+        self.write("fs/a.c", "\n".join(lines))
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        text = (self.src / "fs/a.c").read_text()
+        self.assertEqual(text, vendor.replace("line5\n", "line5 stable fix\n"))
+        self.assertEqual(stats["files"]["fs/a.c"]["restored"], 2)
+
+    def test_restore_ignores_files_missing_in_the_base(self):
+        self.write("fs/a.c", "x\n")
+        self.commit_vendor()
+        self.write("fs/new.c", "#ifdef CONFIG_KSU\nint a;\n#endif\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        self.assertEqual(stats["files"], {})
+
     def test_marker_ignores_suspend_and_checksum_style_names(self):
         for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "static bool sus_pending;"):
             self.assertFalse(port.is_susfs_hunk({"old": [line], "new": []}), line)

@@ -29,7 +29,8 @@ COMMENT = re.compile(r"/\*.*?\*/|//.*$")
 TOKEN = re.compile(r"defined\s*\(\s*(\w+)\s*\)|defined\s+(\w+)|!|&&|\|\||\(|\)|\w+")
 LEFTOVER = re.compile(r"susfs|SUSFS|\bksu_|\bKSU\b|CONFIG_KSU")
 # Source files of the old integration that the port recreates, and lines it adds again.
-OLD_SOURCES = ("fs/susfs.c", "include/linux/susfs.h", "include/linux/susfs_def.h")
+OLD_SOURCES = ("fs/susfs.c", "include/linux/susfs.h", "include/linux/susfs_def.h",
+               "include/linux/ksu_hook_contract.h")
 OLD_LINES = {"fs/Makefile": re.compile(r"susfs", re.I)}
 SKIP_DIRS = {".git", "drivers/kernelsu", "KernelSU"}
 
@@ -252,15 +253,45 @@ def is_susfs_hunk(hunk):
     return any(MARKER.search(line) for line in hunk["old"] + hunk["new"])
 
 
+def promote_conditionals(lines, hunks, chosen):
+    """Also take the hunks holding #elif/#else/#endif of a conditional that has a directive in a chosen hunk,
+    so a restored `#ifdef CONFIG_KSU_SUSFS` never leaves its `#endif` behind."""
+    owner = {}
+    for index, hunk in enumerate(hunks):
+        for number in range(hunk["new_start"], hunk["new_start"] + hunk["new_count"]):
+            owner[number] = index
+    groups, stack = [], []
+    for number, line in enumerate(lines, 1):
+        m = DIRECTIVE.match(line)
+        if not m:
+            continue
+        if m.group(1) in ("if", "ifdef", "ifndef"):
+            stack.append([number])
+        elif stack:
+            stack[-1].append(number)
+            if m.group(1) == "endif":
+                groups.append(stack.pop())
+    chosen, grew = set(chosen), True
+    while grew:
+        grew = False
+        for group in groups:
+            touched = {owner[n] for n in group if n in owner}
+            if touched & chosen and not touched <= chosen:
+                chosen |= touched
+                grew = True
+    return chosen
+
+
 def restore_susfs_hunks(path, hunks):
     """Reverse the SUSFS/KSU-looking hunks (vendor -> tree) in one file; the others stay untouched.
 
     Works on exact line positions of the tree itself, from the last hunk to the first, and checks
     that the lines being replaced are the ones the diff says are there.
     """
-    chosen = [h for h in hunks if is_susfs_hunk(h)]
-    require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
     lines = Path(path).read_text(errors="surrogateescape").split("\n")
+    picked = promote_conditionals(lines, hunks, {i for i, h in enumerate(hunks) if is_susfs_hunk(h)})
+    chosen = [hunks[i] for i in sorted(picked)]
+    require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
     for hunk in sorted(chosen, key=lambda h: h["new_start"], reverse=True):
         start, count = hunk["new_start"], hunk["new_count"]
         first = start if count == 0 else start - 1
@@ -308,6 +339,8 @@ def restore_tree(src, skip=(), probe_files=(), base=None):
                      "--", "*.c", "*.h", "*.S").stdout.split("\n")
     stats, total = {}, 0
     for rel in sorted(r for r in marked if r in allowed):
+        if git_out(src, "cat-file", "-e", f"{base}:{rel}").returncode != 0:
+            continue  # added by the old integration: removed by OLD_SOURCES, not restored
         diff = git_out(src, "diff", "--no-color", "--no-ext-diff", "--unified=0", base, "--", rel)
         require(diff.returncode == 0, f"git diff failed for {rel}: {diff.stderr[:200]}")
         hunks = parse_hunks(diff.stdout)
