@@ -194,6 +194,25 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(text, vendor.replace("line5\n", "line5 stable fix\n"))
         self.assertEqual(stats["files"]["fs/a.c"]["restored"], 2)
 
+    def test_restore_near_rule_takes_unmarked_neighbours_of_a_susfs_hunk_only_when_asked(self):
+        vendor = "".join(f"line{i}\n" for i in range(1, 61))
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        lines = vendor.split("\n")
+        lines[19] = "restructured line20"                       # unmarked, 3 lines from the marked hunk
+        lines[22] = "bool sus_redirected = false;"             # marked
+        lines[49] = "line50 stable fix"                        # unmarked and far away
+        self.write("fs/a.c", "\n".join(lines))
+        strict = port.restore_tree(self.src, (), (), base="HEAD", near_files=())
+        self.assertEqual(strict["files"]["fs/a.c"]["restored"], 1)
+        self.write("fs/a.c", "\n".join(lines))
+        near = port.restore_tree(self.src, (), (), base="HEAD", near_files={"fs/a.c"})
+        text = (self.src / "fs/a.c").read_text()
+        self.assertEqual(near["files"]["fs/a.c"]["restored"], 2)
+        self.assertEqual([n for _, n in near["files"]["fs/a.c"]["near"]], ["line20"])
+        self.assertNotIn("restructured", text)
+        self.assertIn("line50 stable fix", text)
+
     def test_restore_ignores_files_missing_in_the_base(self):
         self.write("fs/a.c", "x\n")
         self.commit_vendor()
@@ -203,9 +222,10 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(stats["files"], {})
 
     def test_marker_ignores_suspend_and_checksum_style_names(self):
-        for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "static bool sus_pending;"):
+        for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "resume_suspended_devices();"):
             self.assertFalse(port.is_susfs_hunk({"old": [line], "new": []}), line)
-        for line in ("susfs_add_sus_path(p);", "#ifdef CONFIG_KSU_SUSFS", "ksu_handle_stat(x);", "AS_FLAGS_SUS_MAP"):
+        for line in ("susfs_add_sus_path(p);", "#ifdef CONFIG_KSU_SUSFS", "ksu_handle_stat(x);", "AS_FLAGS_SUS_MAP",
+                     "bool sus_redirected = false;", "bool found_sus_path = false;", "goto sus_path_check;"):
             self.assertTrue(port.is_susfs_hunk({"old": [], "new": [line]}), line)
 
     def test_patch_targets_lists_existing_files_only(self):

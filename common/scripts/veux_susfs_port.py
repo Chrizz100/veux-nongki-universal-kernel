@@ -228,7 +228,8 @@ def strip_tree(src, skip=()):
 
 
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
-MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|AS_FLAGS_SUS|BIT_SUS")
+MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|\bsus_\w|\b\w+_sus_\w|AS_FLAGS_SUS|BIT_SUS")
+NEAR_LINES = 12  # unmarked hunks this close to a SUSFS hunk are part of the same restructure
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -283,7 +284,20 @@ def promote_conditionals(lines, hunks, chosen):
     return chosen
 
 
-def restore_susfs_hunks(path, hunks):
+def near_hunks(hunks, picked, radius):
+    """Indices of unpicked hunks lying within `radius` tree lines of a picked hunk (single pass, not chained)."""
+    spans = [(hunks[i]["new_start"], hunks[i]["new_start"] + hunks[i]["new_count"]) for i in picked]
+    near = set()
+    for index, hunk in enumerate(hunks):
+        if index in picked or hunk["no_newline"]:
+            continue
+        low, high = hunk["new_start"], hunk["new_start"] + hunk["new_count"]
+        if any(low <= end + radius and high >= start - radius for start, end in spans):
+            near.add(index)
+    return near
+
+
+def restore_susfs_hunks(path, hunks, radius=0):
     """Reverse the SUSFS/KSU-looking hunks (vendor -> tree) in one file; the others stay untouched.
 
     Works on exact line positions of the tree itself, from the last hunk to the first, and checks
@@ -291,7 +305,8 @@ def restore_susfs_hunks(path, hunks):
     """
     lines = Path(path).read_text(errors="surrogateescape").split("\n")
     picked = promote_conditionals(lines, hunks, {i for i, h in enumerate(hunks) if is_susfs_hunk(h)})
-    chosen = [hunks[i] for i in sorted(picked)]
+    near = near_hunks(hunks, picked, radius) if radius else set()
+    chosen = [hunks[i] for i in sorted(picked | near)]
     require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
     for hunk in sorted(chosen, key=lambda h: h["new_start"], reverse=True):
         start, count = hunk["new_start"], hunk["new_count"]
@@ -299,7 +314,8 @@ def restore_susfs_hunks(path, hunks):
         require(lines[first:first + count] == hunk["new"], f"{path}: hunk at line {start} does not match the tree")
         lines[first:first + count] = hunk["old"]
     Path(path).write_text("\n".join(lines), errors="surrogateescape")
-    return len(chosen)
+    return len(picked), [(hunks[i]["new_start"], (hunks[i]["old"] or hunks[i]["new"] or [""])[0].strip()[:70])
+                         for i in sorted(near)]
 
 
 def git_out(src, *args):
@@ -323,7 +339,7 @@ def find_vendor_base(src, probe_files, limit=200):
     return None, len(revs)
 
 
-def restore_tree(src, skip=(), probe_files=(), base=None):
+def restore_tree(src, skip=(), probe_files=(), base=None, near_files=()):
     """Step 0. Reverse the old SUSFS/KSU hunks by comparing with the tree's own vendor ancestor commit."""
     src = Path(src)
     skip = tuple(SKIP_DIRS) + tuple(skip)
@@ -347,9 +363,9 @@ def restore_tree(src, skip=(), probe_files=(), base=None):
         hunks = parse_hunks(diff.stdout)
         if not any(is_susfs_hunk(h) for h in hunks):
             continue
-        restored = restore_susfs_hunks(src / rel, hunks)
-        stats[rel] = {"hunks": len(hunks), "restored": restored}
-        total += restored
+        restored, near = restore_susfs_hunks(src / rel, hunks, NEAR_LINES if rel in near_files else 0)
+        stats[rel] = {"hunks": len(hunks), "restored": restored + len(near), "near": near}
+        total += restored + len(near)
     return {"head": head.stdout.strip()[:12], "base": base[:12], "base_depth": depth, "log": log,
             "files": stats, "restored_hunks": total,
             "kept_hunks": sum(v["hunks"] - v["restored"] for v in stats.values())}
@@ -485,9 +501,11 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
         return {"files": sum(1 for p in Path(vendor_kernel).rglob("*") if p.is_file())}
 
     def restore():
-        stats = restore_tree(src, skip, patch_targets(port))
+        targets = patch_targets(port)
+        stats = restore_tree(src, skip, targets, near_files=set(targets))
         files = stats.pop("files")
         stats["files"] = len(files)
+        stats["near_restored"] = {f: v["near"] for f, v in files.items() if v["near"]}
         stats["detail"] = {f: f"{v['restored']}/{v['hunks']}" for f, v in list(files.items())[:60]}
         stats["log"] = stats["log"][:4]
         return stats
