@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PROOF_RUN_ID: '46287836151'
-  DRYRUN_REVISION: '4'
+  DRYRUN_REVISION: '5'
 jobs:
   dryrun:
     name: Promote dry run
@@ -68,6 +68,34 @@ jobs:
       run: |
         set -euo pipefail
         "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+    - name: Put back the hidden files that the artifact upload leaves out
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The proof upload skipped dot files (such as kernel/.gitignore). The real updater keeps every
+        # build in one job and never uploads between build and promotion, so only this test needs
+        # them back. Each file is taken from the BakaSU checkout and must match the overlay's hash.
+        "$RUNNER_TEMP/veux-python/bin/python" - <<'PY'
+        import hashlib, json, os, re, shutil
+        from pathlib import Path
+        root = Path(os.environ["RUNNER_TEMP"])
+        donor = root / "veux-targets/resukisu"
+        restored = 0
+        for overlay in sorted((root / "veux-overlays").glob("*/overlay.json")):
+            for name, edit in json.loads(overlay.read_text())["edits"].items():
+                after = edit["after"]
+                target = overlay.parent / "files" / name
+                if not after or "link" in after or target.exists():
+                    continue
+                match = re.search(r"(?:^|/)(kernel|uapi)/(.+)$", name)
+                source = donor / match.group(1) / match.group(2) if match else None
+                assert source and source.is_file(), f"cannot restore {overlay.parent.name}: {name}"
+                assert hashlib.sha256(source.read_bytes()).hexdigest() == after["sha256"], f"hash differs: {name}"
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                restored += 1
+        print(f"restored {restored} hidden overlay files")
+        PY
     - name: Promote into the local origin
       shell: bash
       run: |
