@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PROOF_RUN_ID: '46287836151'
-  DRYRUN_REVISION: '2'
+  DRYRUN_REVISION: '3'
 jobs:
   dryrun:
     name: Promote dry run
@@ -42,7 +42,7 @@ jobs:
       run: |
         set -euo pipefail
         gh run download "$PROOF_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'susfs-port-proof-*' --dir "$RUNNER_TEMP/proof"
-        find "$RUNNER_TEMP/proof" -maxdepth 4 | sed "s#$RUNNER_TEMP/##" | head -60
+        find "$RUNNER_TEMP/proof" -maxdepth 2 -type d | sed "s#$RUNNER_TEMP/##"
     - name: Arrange the builds like the updater's own directories
       shell: bash
       run: |
