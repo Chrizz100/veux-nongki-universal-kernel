@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '3'
+  PROOF_REVISION: '4'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
@@ -60,7 +60,7 @@ jobs:
       if: always()
       shell: bash
       run: |
-        log="$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/compile.log"
+        log="$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/compile.log"
         if [ -f "$log" ]; then
           echo "== compile.log: $(wc -l < "$log") lines"
           echo "== first errors"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*" "$log" || true
@@ -69,7 +69,7 @@ jobs:
           echo "no compile.log"
         fi
         for f in SUSFS-PORT.json HOST-HOOKS.json; do
-          [ -f "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/$f" ] && echo "FULL-$f $(tr -d '\n' < "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/$f")" || true
+          [ -f "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/$f" ] && echo "FULL-$f $(tr -d '\n' < "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/$f")" || true
         done
     - name: Keep the build evidence
       if: always()
@@ -79,7 +79,7 @@ jobs:
         path: |
           ${{ runner.temp }}/veux-public/${{ matrix.kernel }}/
           ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/*.json
-          ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/compile.log
+          ${{ runner.temp }}/veux-builds/diagnostics/${{ matrix.kernel }}/
           ${{ runner.temp }}/veux-targets/*.json
           ${{ runner.temp }}/veux-overlays/${{ matrix.kernel }}/
         if-no-files-found: ignore
