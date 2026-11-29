@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '6'
+  PROOF_REVISION: '7'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
