@@ -104,15 +104,22 @@ class TreeTests(unittest.TestCase):
 
     def test_strip_tree_names_every_unparseable_file_and_the_opening_line(self):
         self.write("fs/ok.c", "#ifdef CONFIG_KSU\nx\n#endif\n")
-        self.write("fs/bad1.c", "KSU\nint a;\n#if FOO\nint b;\n")
-        self.write("fs/bad2.h", "KSU\n#endif\n")
+        self.write("fs/bad1.c", "#ifdef CONFIG_KSU\nint a;\n#endif\n#if FOO\nint b;\n")
+        self.write("fs/bad2.h", "#ifdef CONFIG_KSU\n#endif\n#endif\n")
         with self.assertRaises(Blocked) as raised:
             port.strip_tree(self.src)
         message = str(raised.exception)
         self.assertIn("2 file(s)", message)
         self.assertIn("fs/bad1.c", message)
-        self.assertIn("line(s) 3", message)
+        self.assertIn("line(s) 4", message)
         self.assertIn("fs/bad2.h", message)
+
+    def test_files_without_a_ksu_condition_are_left_alone_even_if_odd(self):
+        odd = "/* KSU register */\n#if 0\nint a;\n"
+        self.write("drivers/scsi/odd.c", odd)
+        changed, _ = port.strip_tree(self.src)
+        self.assertEqual((self.src / "drivers/scsi/odd.c").read_text(), odd)
+        self.assertEqual(changed, [])
 
     def test_hook_script_runs_in_the_tree_and_is_removed_afterwards(self):
         script = Path(self._tmp.name, "hooks.sh")

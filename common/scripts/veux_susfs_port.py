@@ -156,6 +156,15 @@ def render(nodes, out, name):
                 break
 
 
+def has_ksu_guard(text):
+    """True when some preprocessor condition in the file names a CONFIG_KSU*/KSU_* symbol."""
+    for line in text.splitlines():
+        m = DIRECTIVE.match(line)
+        if m and m.group(1) != "endif" and mentions_ksu(m.group(2)):
+            return True
+    return False
+
+
 def strip_text(text, name="<text>"):
     """Remove every CONFIG_KSU*-guarded block, keeping the code of the matching #else branch."""
     out = []
@@ -183,8 +192,8 @@ def strip_tree(src, skip=()):
     changed, failures = [], []
     for path in host_sources(src, skip):
         text = path.read_text(errors="surrogateescape")
-        if "KSU" not in text:
-            continue
+        if not has_ksu_guard(text):
+            continue  # nothing to strip; unrelated files may mention "KSU" or have odd conditionals
         rel = str(path.relative_to(src))
         try:
             stripped = strip_text(text, rel)
