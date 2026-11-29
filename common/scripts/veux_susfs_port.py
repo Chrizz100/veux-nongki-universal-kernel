@@ -226,7 +226,7 @@ def strip_tree(src, skip=()):
 
 
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
-MARKER = re.compile(r"susfs|CONFIG_KSU|\bksu_|\bKSU\b|\bKSU_|\bSUS_|AS_FLAGS_SUS|BIT_SUS", re.I)
+MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|AS_FLAGS_SUS|BIT_SUS")
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
