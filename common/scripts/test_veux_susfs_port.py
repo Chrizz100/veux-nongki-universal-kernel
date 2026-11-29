@@ -121,6 +121,49 @@ class TreeTests(unittest.TestCase):
         self.assertEqual((self.src / "drivers/scsi/odd.c").read_text(), odd)
         self.assertEqual(changed, [])
 
+    def commit_vendor(self):
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(self.src), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v"],
+                       check=True)
+
+    def test_restore_reverses_only_susfs_hunks_against_the_vendor_commit(self):
+        vendor = "".join(f"line{i}\n" for i in range(1, 41)) + "end\f\n"
+        self.write("fs/namei.c", vendor)
+        self.write("fs/clean.c", "a\nb\n")
+        self.commit_vendor()
+        lines = vendor.split("\n")
+        lines[4] = "line5 changed by a stable update"            # legitimate change, no marker
+        lines[24] = "\treturn susfs_wrap(line25);"               # replacement (SUSFS)
+        lines.insert(10, "\tif (susfs_is_sus_path(x))")          # pure insertion (SUSFS)
+        lines.insert(36, "#ifdef CONFIG_KSU_SUSFS")               # pure insertion (SUSFS)
+        del lines[31]                                             # plain deletion, no marker: stays
+        self.write("fs/namei.c", "\n".join(lines))
+        stats = port.restore_tree(self.src)
+        text = (self.src / "fs/namei.c").read_text()
+        self.assertIn("line5 changed by a stable update", text)
+        self.assertNotIn("susfs", text)
+        self.assertNotIn("CONFIG_KSU", text)
+        self.assertIn("\nline25\n", text)
+        self.assertNotIn("\nline31\n", text)
+        self.assertTrue(text.endswith("end\f\n"))
+        self.assertEqual(stats["files"]["fs/namei.c"]["restored"], 3)
+        self.assertEqual(stats["kept_hunks"], 2)
+
+    def test_restore_leaves_files_without_susfs_hunks_and_new_files_alone(self):
+        self.write("fs/clean.c", "a\nb\n")
+        self.commit_vendor()
+        self.write("fs/clean.c", "a\nb changed\n")
+        self.write("fs/susfs.c", "new file\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        stats = port.restore_tree(self.src)
+        self.assertEqual(stats["files"], {})
+        self.assertEqual((self.src / "fs/clean.c").read_text(), "a\nb changed\n")
+
+    def test_restore_blocks_without_a_vendor_commit(self):
+        self.write("fs/a.c", "x\n")
+        with self.assertRaises(Blocked):
+            port.restore_tree(self.src)
+
     def test_hook_script_runs_in_the_tree_and_is_removed_afterwards(self):
         script = Path(self._tmp.name, "hooks.sh")
         script.write_text('#!/bin/bash\necho "[+] fs/exec.c Patched!"\necho hooked > hooked.txt\n')

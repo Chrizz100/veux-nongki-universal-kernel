@@ -225,6 +225,76 @@ def strip_tree(src, skip=()):
     return changed, leftovers
 
 
+# ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
+MARKER = re.compile(r"susfs|CONFIG_KSU|\bksu|\bsus_|_sus_|is_sus", re.I)
+HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+def parse_hunks(diff):
+    """Hunks of a zero-context `git diff` of one file (split on \\n only: kernel sources contain ^L)."""
+    hunks = []
+    for line in diff.split("\n"):
+        m = HUNK.match(line)
+        if m:
+            a, b, c, d = m.groups()
+            hunks.append({"new_start": int(c), "new_count": 1 if d is None else int(d), "old": [], "new": [],
+                          "no_newline": False})
+        elif hunks and line.startswith("-"):
+            hunks[-1]["old"].append(line[1:])
+        elif hunks and line.startswith("+"):
+            hunks[-1]["new"].append(line[1:])
+        elif hunks and line.startswith("\\"):
+            hunks[-1]["no_newline"] = True
+    return hunks
+
+
+def is_susfs_hunk(hunk):
+    return any(MARKER.search(line) for line in hunk["old"] + hunk["new"])
+
+
+def restore_susfs_hunks(path, hunks):
+    """Reverse the SUSFS/KSU-looking hunks (vendor -> tree) in one file; the others stay untouched.
+
+    Works on exact line positions of the tree itself, from the last hunk to the first, and checks
+    that the lines being replaced are the ones the diff says are there.
+    """
+    chosen = [h for h in hunks if is_susfs_hunk(h)]
+    require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
+    lines = Path(path).read_text(errors="surrogateescape").split("\n")
+    for hunk in sorted(chosen, key=lambda h: h["new_start"], reverse=True):
+        start, count = hunk["new_start"], hunk["new_count"]
+        first = start if count == 0 else start - 1
+        require(lines[first:first + count] == hunk["new"], f"{path}: hunk at line {start} does not match the tree")
+        lines[first:first + count] = hunk["old"]
+    Path(path).write_text("\n".join(lines), errors="surrogateescape")
+    return len(chosen)
+
+
+def restore_tree(src, skip=()):
+    """Step 0. Needs the vendor commit as git HEAD of the tree; returns per-file hunk statistics."""
+    src = Path(src)
+    skip = tuple(SKIP_DIRS) + tuple(skip)
+    head = subprocess.run(["git", "-C", str(src), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
+    require(head.returncode == 0, "tree has no vendor commit to compare with (no git HEAD)")
+    allowed = {str(p.relative_to(src)) for p in host_sources(src, skip)}
+    changed = subprocess.run(["git", "-C", str(src), "diff", "--name-only", "-z", "HEAD"], capture_output=True,
+                             text=True, errors="surrogateescape", check=True).stdout.split("\0")
+    stats, total = {}, 0
+    for rel in sorted(r for r in changed if r in allowed):
+        diff = subprocess.run(["git", "-C", str(src), "diff", "--no-color", "--no-ext-diff", "--unified=0", "HEAD",
+                               "--", rel], capture_output=True, text=True, errors="surrogateescape",
+                              check=True).stdout
+        hunks = parse_hunks(diff)
+        marked = [h for h in hunks if is_susfs_hunk(h)]
+        if not marked:
+            continue
+        restored = restore_susfs_hunks(src / rel, hunks)
+        stats[rel] = {"hunks": len(hunks), "restored": restored}
+        total += restored
+    return {"head": head.stdout.strip(), "files": stats, "restored_hunks": total,
+            "kept_hunks": sum(v["hunks"] - v["restored"] for v in stats.values())}
+
+
 def added_lines(section):
     return [l[1:] for l in section.splitlines() if l.startswith("+") and not l.startswith("+++") and l[1:].strip()]
 
@@ -333,6 +403,13 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
             shutil.copytree(bakasu_kernel, target, symlinks=True)
         return {"files": sum(1 for p in Path(vendor_kernel).rglob("*") if p.is_file())}
 
+    def restore():
+        stats = restore_tree(src, skip)
+        files = stats.pop("files")
+        stats["files"] = len(files)
+        stats["detail"] = {f: f"{v['restored']}/{v['hunks']}" for f, v in list(files.items())[:60]}
+        return stats
+
     def strip():
         changed, leftovers = strip_tree(src, skip)
         return {"status": "WARN" if leftovers else "PASS", "changed": len(changed), "leftovers": leftovers[:40]}
@@ -352,7 +429,7 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
         actions = adapt_and_verify(src, vendor_kernel)
         return {"problems_before_adapters": before, "adapters": actions}
 
-    order = (("bakasu", bring_bakasu), ("strip", strip), ("port-dry-run", dry_run),
+    order = (("bakasu", bring_bakasu), ("restore", restore), ("strip", strip), ("port-dry-run", dry_run),
              ("port", port_apply), ("inline-hooks", hooks), ("hook-contract", contract))
     for index, (name, function) in enumerate(order):
         step(name, function)
