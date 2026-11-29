@@ -302,6 +302,76 @@ def near_hunks(hunks, picked, radius):
     return near
 
 
+def brace_delta(text):
+    """Net count of `{` minus `}`, outside comments, strings and character constants."""
+    i, n, delta = 0, len(text), 0
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif c in "\"'":
+            j = i + 1
+            while j < n and text[j] not in (c, "\n"):
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+        else:
+            delta += (c == "{") - (c == "}")
+            i += 1
+    return delta
+
+
+BRACE_ONLY = re.compile(r"^[{};\s]*$")
+
+
+def shape_only(hunk):
+    """True for a hunk that only re-indents code or adds/removes lines holding nothing but braces.
+
+    The old SUSFS integration wrapped code in extra `{ }` blocks without any SUSFS word on the
+    brace and re-indent lines. Taking back only the lines naming SUSFS leaves a lone `}` behind.
+    """
+    if hunk["no_newline"]:
+        return False
+    squeeze = lambda lines: [re.sub(r"\s+", "", l) for l in lines if not BRACE_ONLY.match(l)]
+    return squeeze(hunk["old"]) == squeeze(hunk["new"])
+
+
+def reverse_hunks(path, lines, chosen):
+    """Write `lines` back with the chosen zero-context hunks reversed, last hunk first."""
+    require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
+    for hunk in sorted(chosen, key=lambda h: h["new_start"], reverse=True):
+        start, count = hunk["new_start"], hunk["new_count"]
+        first = start if count == 0 else start - 1
+        require(lines[first:first + count] == hunk["new"], f"{path}: hunk at line {start} does not match the tree")
+        lines[first:first + count] = hunk["old"]
+    Path(path).write_text("\n".join(lines), errors="surrogateescape")
+
+
+def repair_shape(src, base, rel):
+    """After the SUSFS hunks of a file are back, make its braces add up like the ancestor's again.
+
+    Only when they do not: the file's shape-only hunks (see shape_only) are taken back as well.
+    Returns None for a balanced file, else {"restored", "imbalance", "remaining"} (brace counts).
+    """
+    path = Path(src) / rel
+    shown = git_out(src, "show", f"{base}:{rel}")
+    require(shown.returncode == 0, f"cannot read {rel} of the ancestor")
+    want = brace_delta(shown.stdout)
+    have = brace_delta(path.read_text(errors="surrogateescape"))
+    if have == want:
+        return None
+    diff = git_out(src, "diff", "--no-color", "--no-ext-diff", "--unified=0", base, "--", rel)
+    require(diff.returncode == 0, f"git diff failed for {rel}: {diff.stderr[:200]}")
+    chosen = [h for h in parse_hunks(diff.stdout) if shape_only(h)]
+    if chosen:
+        reverse_hunks(path, path.read_text(errors="surrogateescape").split("\n"), chosen)
+    after = brace_delta(path.read_text(errors="surrogateescape"))
+    return {"restored": len(chosen), "imbalance": have - want, "remaining": after - want}
+
+
 def restore_susfs_hunks(path, hunks, radius=0):
     """Reverse the SUSFS/KSU-looking hunks (vendor -> tree) in one file; the others stay untouched.
 
@@ -311,14 +381,7 @@ def restore_susfs_hunks(path, hunks, radius=0):
     lines = Path(path).read_text(errors="surrogateescape").split("\n")
     picked = promote_conditionals(lines, hunks, {i for i, h in enumerate(hunks) if is_susfs_hunk(h)})
     near = near_hunks(hunks, picked, radius) if radius else set()
-    chosen = [hunks[i] for i in sorted(picked | near)]
-    require(not any(h["no_newline"] for h in chosen), f"{path}: SUSFS hunk touches a missing final newline")
-    for hunk in sorted(chosen, key=lambda h: h["new_start"], reverse=True):
-        start, count = hunk["new_start"], hunk["new_count"]
-        first = start if count == 0 else start - 1
-        require(lines[first:first + count] == hunk["new"], f"{path}: hunk at line {start} does not match the tree")
-        lines[first:first + count] = hunk["old"]
-    Path(path).write_text("\n".join(lines), errors="surrogateescape")
+    reverse_hunks(path, lines, [hunks[i] for i in sorted(picked | near)])
     return len(picked), [(hunks[i]["new_start"], (hunks[i]["old"] or hunks[i]["new"] or [""])[0].strip()[:70])
                          for i in sorted(near)]
 
@@ -370,6 +433,9 @@ def restore_tree(src, skip=(), probe_files=(), base=None, near_files=()):
             continue
         restored, near = restore_susfs_hunks(src / rel, hunks, NEAR_LINES if rel in near_files else 0)
         stats[rel] = {"hunks": len(hunks), "restored": restored + len(near), "near": near}
+        shape = repair_shape(src, base, rel)
+        if shape:
+            stats[rel]["shape"] = shape
         total += restored + len(near)
     return {"head": head.stdout.strip()[:12], "base": base[:12], "base_depth": depth, "log": log,
             "files": stats, "restored_hunks": total,
@@ -581,6 +647,7 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
         files = stats.pop("files")
         stats["files"] = len(files)
         stats["near_restored"] = {f: v["near"] for f, v in files.items() if v["near"]}
+        stats["shape_repaired"] = {f: v["shape"] for f, v in files.items() if "shape" in v}
         stats["detail"] = {f: f"{v['restored']}/{v['hunks']}" for f, v in list(files.items())[:60]}
         stats["log"] = stats["log"][:4]
         return stats
@@ -641,6 +708,8 @@ def convert(src, skip, port_repo, work):
     report = {"restore": restore_tree(src, skip, targets, near_files=set(targets))}
     report["restore"]["files"] = {f: {k: v for k, v in row.items() if k != "near"} | {"near": len(row["near"])}
                                   for f, row in report["restore"]["files"].items()}
+    report["restore"]["shape_repaired"] = {f: row["shape"] for f, row in report["restore"]["files"].items()
+                                           if "shape" in row}
     changed, leftovers = strip_tree(src, skip)
     real = [l for l in leftovers if re.search(r"(?i)susfs|CONFIG_KSU|\bksu_", l)
             and not l.startswith(("out", "arch/mips/"))]

@@ -210,6 +210,57 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(stats["files"]["fs/namei.c"]["restored"], 3)
         self.assertEqual(stats["kept_hunks"], 2)
 
+    def test_brace_delta_ignores_comments_strings_and_characters(self):
+        text = 'int a = 1; /* { */ // }\nchar *s = "}{{"; char c = \'{\'; char d = \'\\\'\';\nvoid f(void) {\n}\n'
+        self.assertEqual(port.brace_delta(text), 0)
+        self.assertEqual(port.brace_delta("void f(void) {\n if (x) {\n"), 2)
+        self.assertEqual(port.brace_delta("}\n"), -1)
+
+    def test_restore_takes_back_the_brace_and_indent_leftovers_of_a_wrapped_block(self):
+        vendor = ("void f(void)\n{\n\tif (file) {\n\t\tchar *buf;\n\t\tuse(buf);\n\n"
+                  "\t\t/* tail */\n\t\tdone();\n\t\treturn;\n\t}\n}\n")
+        self.write("fs/proc/task_mmu.c", vendor)
+        self.commit_vendor()
+        old = ("void f(void)\n{\n\tif (file) {\n#ifdef CONFIG_KSU_SUSFS\n\t\tif (susfs_x)\n\t\t\treturn;\n#endif\n"
+               "\t\t{\n\t\t\tchar *buf;\n\t\t\tuse(buf);\n\n\t\t\t/* tail */\n\t\t\tdone();\n\t\t\treturn;\n"
+               "\t\t}\n\t}\n}\n")
+        self.write("fs/proc/task_mmu.c", old)
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        self.assertEqual((self.src / "fs/proc/task_mmu.c").read_text(), vendor)
+        shape = stats["files"]["fs/proc/task_mmu.c"]["shape"]
+        self.assertEqual((shape["restored"], shape["imbalance"], shape["remaining"]), (1, -1, 0))
+
+    def test_restore_takes_back_lone_closing_braces_left_behind(self):
+        vendor = ("int g(int mode)\n{\n\tif (mode)\n\t\treturn -EINVAL;\n\n\tx = prep();\n\tif (!x)\n"
+                  "\t\treturn -ENOMEM;\n\treturn 0;\n}\n")
+        self.write("fs/open.c", vendor)
+        self.commit_vendor()
+        old = ("int g(int mode)\n{\n#ifdef CONFIG_KSU_SUSFS\n\tstruct filename *fname = NULL;\n#endif\n"
+               "\tif (mode)\n\t\treturn -EINVAL;\n\t}\n\n\tx = prep();\n\tif (!x)\n\t\treturn -ENOMEM;\n\t}\n"
+               "\treturn 0;\n}\n")
+        self.write("fs/open.c", old)
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        self.assertEqual((self.src / "fs/open.c").read_text(), vendor)
+        self.assertEqual(stats["files"]["fs/open.c"]["shape"]["remaining"], 0)
+
+    def test_balanced_files_keep_their_own_reindent(self):
+        vendor = "void f(void)\n{\n\ta();\n\n\tb();\n}\n"
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        self.write("fs/a.c", "void f(void)\n{\n#ifdef CONFIG_KSU_SUSFS\n\tsusfs();\n#endif\n\ta();\n\n\t\tb();\n}\n")
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        self.assertEqual((self.src / "fs/a.c").read_text(), "void f(void)\n{\n\ta();\n\n\t\tb();\n}\n")
+        self.assertNotIn("shape", stats["files"]["fs/a.c"])
+
+    def test_an_imbalance_that_cannot_be_repaired_is_reported(self):
+        vendor = "int g(void)\n{\n\ta();\n\n\treturn 0;\n}\n"
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        self.write("fs/a.c", "int g(void)\n{\n#ifdef CONFIG_KSU_SUSFS\n\tsusfs();\n#endif\n\ta();\n\t}\n\tmore();\n\treturn 0;\n}\n")
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
+        shape = stats["files"]["fs/a.c"]["shape"]
+        self.assertEqual((shape["restored"], shape["remaining"]), (0, -1))
+
     def test_restore_leaves_files_without_susfs_hunks_and_new_files_alone(self):
         self.write("fs/clean.c", "a\nb\n")
         self.commit_vendor()

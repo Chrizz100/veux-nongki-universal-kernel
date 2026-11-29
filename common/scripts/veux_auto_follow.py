@@ -381,7 +381,7 @@ def install_host_hooks():
 ERROR_AT = re.compile(r"^(/[^:\n]+):(\d+):\d+: (?:fatal )?error:", re.M)
 
 
-def failed_sources(work, diag, limit=4, context=45, cap=600_000):
+def failed_sources(work, diag, limit=8, context=45, cap=600_000):
     """Keep the source behind the first compiler errors, because a failed build deletes its tree.
 
     The directory ``diag/failed-sources`` gets a copy of each file (at most ``limit``,
