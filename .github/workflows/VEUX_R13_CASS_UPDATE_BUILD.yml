@@ -637,8 +637,8 @@ jobs:
           supported.patchlevels=
           VEUX_PROPERTIES
           }
-          set -eu
-          set -o pipefail
+          # Kein set -e/-u: ak3-core.sh liest unbelegte Variablen und endet mit Status != 0.
+          # Jeder wichtige Schritt hat stattdessen seine eigene Prüfung mit veux_fail.
           BLOCK=boot
           IS_SLOT_DEVICE=1
           SLOT_SELECT=active
