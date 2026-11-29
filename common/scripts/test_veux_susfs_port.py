@@ -120,6 +120,22 @@ class TreeTests(unittest.TestCase):
         adjacent = port.reduce_context("@@ -1,4 +1,5 @@\n a\n+x\n b\n+y\n c\n", "f.c", context=1)
         self.assertEqual(adjacent.count("@@ -"), 2)
 
+    def test_reduced_context_can_be_one_sided(self):
+        reject = "@@ -10,5 +20,6 @@\n a\n b\n+x\n c\n d\n"
+        cut = port.reduce_context(reject, "f.c", before=0, after=2)
+        self.assertIn("@@ -12,2 +22,3 @@\n+x\n c\n d\n", cut)
+
+    def test_port_hunk_whose_leading_context_is_missing_applies_with_trailing_context(self):
+        self.write("h.c", "#include <p.h>\n\n#include <asm/e.h>\n#include <asm/t.h>\n\nint z;\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text("diff --git a/h.c b/h.c\n--- a/h.c\n+++ b/h.c\n@@ -1,6 +1,7 @@\n #include <p.h>\n #include <m.h>\n"
+                         " #include <c.h>\n+#include <susfs_def.h>\n \n #include <asm/e.h>\n #include <asm/t.h>\n")
+        result = port.apply_port(self.src, patch, Path(self._tmp.name))
+        self.assertIn("reduced_context 0+2", result[0])
+        self.assertEqual((self.src / "h.c").read_text().split("\n")[:5],
+                         ["#include <p.h>", "#include <susfs_def.h>", "", "#include <asm/e.h>", "#include <asm/t.h>"])
+
     def test_near_rule_skips_include_only_hunks(self):
         hunks = [{"new_start": 10, "new_count": 1, "old": [], "new": ["x"], "no_newline": False},
                  {"new_start": 12, "new_count": 1, "old": [], "new": ["#include <linux/fs_parser.h>"],
@@ -132,7 +148,7 @@ class TreeTests(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
         patch = Path(self._tmp.name, "port.patch")
         patch.write_text("diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,5 +1,6 @@\n #include <a.h>\n #include <b.h>\n"
-                         " #include <missing.h>\n+#include <susfs_def.h>\n \n int main(void)\n")
+                         " #include <missing.h>\n+#include <susfs_def.h>\n \n int other(void)\n")
         with self.assertRaises(Blocked):
             port.apply_port(self.src, patch, Path(self._tmp.name))
         self.assertNotIn("susfs_def", (self.src / "a.c").read_text())

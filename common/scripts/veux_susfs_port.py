@@ -230,6 +230,7 @@ def strip_tree(src, skip=()):
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
 MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|\bsus_\w|\b\w+_sus_\w|AS_FLAGS_SUS|BIT_SUS")
 MAX_FUZZ = 2      # fuzz 3 would drop all three context lines of a default hunk: placement by line number only
+REDUCED_CONTEXTS = ((2, 2), (1, 1), (0, 2), (2, 0))  # (lines before, lines after) a re-cut hunk must match exactly
 MAX_OFFSET = 400  # a hunk found further from its expected line than this is not accepted
 NEAR_LINES = 12  # unmarked hunks this close to a SUSFS hunk are part of the same restructure
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -423,13 +424,15 @@ def apply_port(src, patch, work):
                 saved_reject = work / (name.replace("/", "_") + ".rej")
                 shutil.copy2(reject, saved_reject)
                 snapshot = Path(src, name).read_bytes()
-                for context in (2, 1):
-                    again = work / (name.replace("/", "_") + f".reduced{context}.patch")
-                    again.write_text(reduce_context(saved_reject.read_text(errors="surrogateescape"), name, context))
+                for before, after in REDUCED_CONTEXTS:
+                    again = work / (name.replace("/", "_") + f".reduced{before}{after}.patch")
+                    again.write_text(reduce_context(saved_reject.read_text(errors="surrogateescape"), name,
+                                                    before=before, after=after))
                     retry = run_patch(src, again, 0)  # exact context only: no fuzz on shrunken hunks
                     if retry.returncode == 0:
-                        notes = {**notes, "reduced_context": context, **{k: max(v, patch_notes(retry.stdout)[k])
-                                                                        for k, v in notes.items() if isinstance(v, int)}}
+                        again_notes = patch_notes(retry.stdout)
+                        notes = {"max_fuzz": notes["max_fuzz"], "reduced_context": f"{before}+{after}",
+                                 "max_offset": max(notes["max_offset"], again_notes["max_offset"])}
                         break
                     Path(src, name).write_bytes(snapshot)
                     shutil.copy2(saved_reject, reject)
@@ -469,12 +472,14 @@ def patch_notes(output):
     return {"max_fuzz": max(fuzz, default=0), "max_offset": max(offset, default=0)}
 
 
-def reduce_context(reject_text, name, context=2):
+def reduce_context(reject_text, name, context=2, before=None, after=None):
     """Re-cut rejected hunks into their change groups with `context` lines on each side.
 
     A port made for slightly different code (an extra local variable between two context lines) fails as one
     big hunk but applies as separate small ones; the caller still proves every added line is present.
     """
+    before = context if before is None else before
+    after = context if after is None else after
     out = [f"--- a/{name}\n", f"+++ b/{name}\n"]
     for hunk in re.split(r"(?m)^(?=@@ )", reject_text)[1:]:
         head, *body = hunk.rstrip("\n").split("\n")
@@ -489,10 +494,10 @@ def reduce_context(reject_text, name, context=2):
             else:
                 groups.append([i, i])
         for first, last in groups:
-            low, high = max(first - context, 0), min(last + context + 1, len(rows))
-            before = rows[:low]
-            old_start = old_at + sum(1 for tag, _ in before if tag in " -")
-            new_start = new_at + sum(1 for tag, _ in before if tag in " +")
+            low, high = max(first - before, 0), min(last + after + 1, len(rows))
+            skipped = rows[:low]
+            old_start = old_at + sum(1 for tag, _ in skipped if tag in " -")
+            new_start = new_at + sum(1 for tag, _ in skipped if tag in " +")
             piece = rows[low:high]
             old_count = sum(1 for tag, _ in piece if tag in " -")
             new_count = sum(1 for tag, _ in piece if tag in " +")
