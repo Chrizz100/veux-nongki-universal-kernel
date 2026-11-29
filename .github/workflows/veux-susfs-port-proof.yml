@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '2'
+  PROOF_REVISION: '3'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
@@ -56,6 +56,21 @@ jobs:
       run: |
         set -euo pipefail
         "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel "${{ matrix.kernel }}" --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}" --overlays "$RUNNER_TEMP/veux-overlays/${{ matrix.kernel }}" --jobs "$(nproc)"
+    - name: Show what the compiler said
+      if: always()
+      shell: bash
+      run: |
+        log="$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/compile.log"
+        if [ -f "$log" ]; then
+          echo "== compile.log: $(wc -l < "$log") lines"
+          echo "== first errors"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*" "$log" || true
+          echo "== tail"; tail -n 25 "$log"
+        else
+          echo "no compile.log"
+        fi
+        for f in SUSFS-PORT.json HOST-HOOKS.json; do
+          [ -f "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/$f" ] && echo "FULL-$f $(tr -d '\n' < "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}/$f")" || true
+        done
     - name: Keep the build evidence
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -64,6 +79,7 @@ jobs:
         path: |
           ${{ runner.temp }}/veux-public/${{ matrix.kernel }}/
           ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/*.json
+          ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/compile.log
           ${{ runner.temp }}/veux-targets/*.json
           ${{ runner.temp }}/veux-overlays/${{ matrix.kernel }}/
         if-no-files-found: ignore
