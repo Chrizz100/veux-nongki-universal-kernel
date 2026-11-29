@@ -102,6 +102,18 @@ class TreeTests(unittest.TestCase):
         with self.assertRaises(Blocked):
             port.apply_port(self.src, patch, Path(self._tmp.name))
 
+    def test_strip_tree_names_every_unparseable_file_and_the_opening_line(self):
+        self.write("fs/ok.c", "#ifdef CONFIG_KSU\nx\n#endif\n")
+        self.write("fs/bad1.c", "KSU\nint a;\n#if FOO\nint b;\n")
+        self.write("fs/bad2.h", "KSU\n#endif\n")
+        with self.assertRaises(Blocked) as raised:
+            port.strip_tree(self.src)
+        message = str(raised.exception)
+        self.assertIn("2 file(s)", message)
+        self.assertIn("fs/bad1.c", message)
+        self.assertIn("line(s) 3", message)
+        self.assertIn("fs/bad2.h", message)
+
     def test_hook_script_runs_in_the_tree_and_is_removed_afterwards(self):
         script = Path(self._tmp.name, "hooks.sh")
         script.write_text('#!/bin/bash\necho "[+] fs/exec.c Patched!"\necho hooked > hooked.txt\n')

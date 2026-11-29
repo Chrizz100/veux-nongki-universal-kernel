@@ -101,7 +101,7 @@ def parse(lines):
         if kind in ("if", "ifdef", "ifndef"):
             node = ["if", [], "#endif\n"]
             body.append(node)
-            stack.append((node, body))
+            stack.append((node, body, number))
             branch = (kind, m.group(2), [], line)
             node[1].append(branch)
             body = branch[2]
@@ -112,11 +112,11 @@ def parse(lines):
             body = branch[2]
         elif kind == "endif":
             require(stack, f"line {number}: #endif without #if")
-            node, body = stack.pop()
+            node, body, _ = stack.pop()
             node[2] = line
         else:
             body.append(("line", line))
-    require(not stack, "unterminated #if block")
+    require(not stack, "unterminated #if block opened at line(s) " + ", ".join(str(s[2]) for s in stack))
     return root
 
 
@@ -180,15 +180,23 @@ def strip_tree(src, skip=()):
     """Step 1. Returns (stripped files, leftovers). Leftovers are KSU/SUSFS-looking lines still present."""
     src = Path(src)
     skip = tuple(SKIP_DIRS) + tuple(skip)
-    changed = []
+    changed, failures = [], []
     for path in host_sources(src, skip):
         text = path.read_text(errors="surrogateescape")
         if "KSU" not in text:
             continue
-        stripped = strip_text(text, str(path.relative_to(src)))
+        rel = str(path.relative_to(src))
+        try:
+            stripped = strip_text(text, rel)
+        except Blocked as error:
+            failures.append(f"{rel}: {error}")
+            continue
         if stripped != text:
             path.write_text(stripped, errors="surrogateescape")
-            changed.append(str(path.relative_to(src)))
+            changed.append(rel)
+    if failures:
+        shown = "; ".join(failures[:15])
+        raise Blocked(f"{len(failures)} file(s) cannot be stripped: {shown}")
     for rel in OLD_SOURCES:
         if Path(src, rel).exists():
             Path(src, rel).unlink()
