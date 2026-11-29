@@ -378,11 +378,66 @@ def install_host_hooks():
     return device
 
 
+ERROR_AT = re.compile(r"^(/[^:\n]+):(\d+):\d+: (?:fatal )?error:", re.M)
+
+
+def failed_sources(work, diag, limit=4, context=45, cap=600_000):
+    """Keep the source behind the first compiler errors, because a failed build deletes its tree.
+
+    The directory ``diag/failed-sources`` gets a copy of each file (at most ``limit``,
+    ``cap`` bytes each) and an excerpt with line numbers around its first error. Only
+    files below the build directory are taken. Returns the names of the excerpts.
+    """
+    work = Path(work).resolve()
+    log = work / "compile.log"
+    if not log.is_file():
+        return []
+    first = {}
+    for match in ERROR_AT.finditer(log.read_text(errors="replace")):
+        try:
+            rel = Path(match.group(1)).resolve().relative_to(work)
+        except (OSError, ValueError):
+            continue
+        first.setdefault(rel, int(match.group(2)))
+    kept = []
+    for rel, line in list(first.items())[:limit]:
+        source = work / rel
+        if not source.is_file() or source.is_symlink() or source.stat().st_size > cap:
+            continue
+        target = Path(diag) / "failed-sources"
+        target.mkdir(parents=True, exist_ok=True)
+        name = "__".join(rel.parts[-3:])
+        shutil.copy2(source, target / name)
+        lines = source.read_text(errors="replace").splitlines()
+        lo, hi = max(1, line - context), min(len(lines), line + context)
+        body = "".join(f"{n:5d}  {lines[n - 1]}\n" for n in range(lo, hi + 1))
+        (target / f"{name}.excerpt.txt").write_text(f"{rel} (first error at line {line})\n{body}")
+        kept.append(f"{name}.excerpt.txt")
+    return kept
+
+
+def install_failure_sources(device):
+    """Wrap the diagnostics step of the device worker so a compile failure keeps its source."""
+    preserve = device.preserve_device_diagnostics
+
+    def preserve_and_keep(work, public, diag):
+        try:
+            kept = failed_sources(work, diag)
+            if kept:
+                print("FAILED-SOURCES " + " ".join(kept), flush=True)
+        except Exception as exc:  # the original failure must stay the visible one
+            print(f"FAILED-SOURCES not kept: {exc}", flush=True)
+        return preserve(work, public, diag)
+
+    device.preserve_device_diagnostics = preserve_and_keep
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         install_susfs_port()
         install_bakasu_normalizer()
         device = install_host_hooks()
+        install_failure_sources(device)
         sys.argv = ["veux_release_device.py", *sys.argv[1:]]
         return device.main()
     parser = argparse.ArgumentParser(description=__doc__)

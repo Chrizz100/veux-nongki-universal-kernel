@@ -260,6 +260,53 @@ class SusfsPortWiringTests(unittest.TestCase):
         self.assertGreater(source.index("def main"), source.index("def install_susfs_port"))
 
 
+class FailedSourcesTests(unittest.TestCase):
+    def build_dir(self, root, log_text):
+        work = Path(root, "work")
+        (work / "source-work/kernel/fs/proc").mkdir(parents=True)
+        (work / "source-work/kernel/fs/proc/task_mmu.c").write_text(
+            "".join(f"line {n}\n" for n in range(1, 201)))
+        (work / "compile.log").write_text(log_text.replace("@", str(work)))
+        return work
+
+    def test_keeps_the_file_and_an_excerpt_around_the_first_error(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = self.build_dir(root, "@/source-work/kernel/fs/proc/task_mmu.c:100:2: error: expected identifier\n"
+                                        "@/source-work/kernel/fs/proc/task_mmu.c:150:2: error: other\n")
+            diag = Path(root, "diag")
+            kept = a.failed_sources(work, diag)
+            self.assertEqual(kept, ["fs__proc__task_mmu.c.excerpt.txt"])
+            text = (diag / "failed-sources" / kept[0]).read_text()
+            self.assertIn("first error at line 100", text)
+            self.assertIn("  100  line 100", text)
+            self.assertIn("   55  line 55", text)
+            self.assertNotIn("line 146", text)
+            self.assertTrue((diag / "failed-sources" / "fs__proc__task_mmu.c").is_file())
+
+    def test_ignores_files_outside_the_build_directory_and_missing_logs(self):
+        with tempfile.TemporaryDirectory() as root:
+            outside = Path(root, "outside.c")
+            outside.write_text("x\n")
+            work = self.build_dir(root, f"{outside}:1:1: error: nope\n")
+            self.assertEqual(a.failed_sources(work, Path(root, "diag")), [])
+            (work / "compile.log").unlink()
+            self.assertEqual(a.failed_sources(work, Path(root, "diag")), [])
+
+    def test_wrapper_keeps_the_original_diagnostics_and_never_raises(self):
+        calls = []
+
+        class Device:
+            @staticmethod
+            def preserve_device_diagnostics(work, public, diag):
+                calls.append((work, public, diag))
+                return "original"
+
+        a.install_failure_sources(Device)
+        with mock.patch.object(a, "failed_sources", side_effect=RuntimeError("boom")):
+            self.assertEqual(Device.preserve_device_diagnostics("w", "p", "d"), "original")
+        self.assertEqual(calls, [("w", "p", "d")])
+
+
 class BakasuNormalizerTests(unittest.TestCase):
     START = '$(shell cd $(KSU_SRC); [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow)\n'
     END = 'KSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null || echo "unknown")\n'

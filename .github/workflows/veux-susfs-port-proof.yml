@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '4'
+  PROOF_REVISION: '5'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
@@ -68,6 +68,10 @@ jobs:
         else
           echo "no compile.log"
         fi
+        for x in "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}"/failed-sources/*.excerpt.txt; do
+          [ -f "$x" ] || continue
+          echo "== source behind the first error: $x"; head -n 120 "$x"
+        done
         for f in SUSFS-PORT.json HOST-HOOKS.json; do
           [ -f "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/$f" ] && echo "FULL-$f $(tr -d '\n' < "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/$f")" || true
         done
