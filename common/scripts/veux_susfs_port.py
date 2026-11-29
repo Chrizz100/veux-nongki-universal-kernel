@@ -228,11 +228,11 @@ def strip_tree(src, skip=()):
 
 
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
-MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_)|\bKSU\b|\bKSU_|\bSUS_|\bsus_\w|\b\w+_sus_\w|AS_FLAGS_SUS|BIT_SUS")
+MARKER = re.compile(r"(?i:susfs|CONFIG_KSU|\bksu_|clean_gen1)|\bKSU\b|\bKSU_|\bSUS_|\bsus_\w|\b\w+_sus_\w|AS_FLAGS_SUS|BIT_SUS")
 MAX_FUZZ = 2      # fuzz 3 would drop all three context lines of a default hunk: placement by line number only
 REDUCED_CONTEXTS = ((2, 2), (1, 1), (0, 2), (2, 0))  # (lines before, lines after) a re-cut hunk must match exactly
 MAX_OFFSET = 400  # a hunk found further from its expected line than this is not accepted
-NEAR_LINES = 12  # unmarked hunks this close to a SUSFS hunk are part of the same restructure
+NEAR_LINES = 12  # unmarked hunks this close to a SUSFS hunk (or to a run of them) are part of the same restructure
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -380,8 +380,15 @@ def restore_susfs_hunks(path, hunks, radius=0):
     """
     lines = Path(path).read_text(errors="surrogateescape").split("\n")
     picked = promote_conditionals(lines, hunks, {i for i, h in enumerate(hunks) if is_susfs_hunk(h)})
-    near = near_hunks(hunks, picked, radius) if radius else set()
-    reverse_hunks(path, lines, [hunks[i] for i in sorted(picked | near)])
+    near = set()
+    while radius:  # a restructure is a run of hunks: each one close to the run so far belongs to it
+        more = near_hunks(hunks, picked | near, radius) - near
+        if not more:
+            break
+        near |= more
+    chosen = promote_conditionals(lines, hunks, picked | near)
+    near = chosen - picked
+    reverse_hunks(path, lines, [hunks[i] for i in sorted(chosen)])
     return len(picked), [(hunks[i]["new_start"], (hunks[i]["old"] or hunks[i]["new"] or [""])[0].strip()[:70])
                          for i in sorted(near)]
 
@@ -420,7 +427,7 @@ def restore_tree(src, skip=(), probe_files=(), base=None, near_files=()):
         base, depth = find_vendor_base(src, list(probe_files))
         require(base, "no ancestor commit without SUSFS found; history: " + " | ".join(log[:4]))
     allowed = {str(p.relative_to(src)) for p in host_sources(src, skip)}
-    marked = git_out(src, "grep", "-l", "-I", "-i", "-E", r"susfs|CONFIG_KSU|\bksu_|\bKSU\b|\bKSU_|\bSUS_",
+    marked = git_out(src, "grep", "-l", "-I", "-i", "-E", r"susfs|CONFIG_KSU|\bksu_|\bKSU\b|\bKSU_|\bSUS_|clean_gen1",
                      "--", "*.c", "*.h", "*.S").stdout.split("\n")
     stats, total = {}, 0
     for rel in sorted(r for r in marked if r in allowed):

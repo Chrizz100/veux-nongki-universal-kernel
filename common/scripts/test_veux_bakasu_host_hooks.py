@@ -169,5 +169,83 @@ class AdaptationTests(Fixture):
         self.assertIn("static int inode_doinit_with_dentry", self.text("security/selinux/hooks.c"))
 
 
+EXPORT_MK = r"""define check_symbol_export
+  $(eval _ARG1 := $(strip $(1)))
+  $(eval _ARG2 := $(strip $(2)))
+  $(eval _ARG3 := $(strip $(3)))
+  $(eval _ARG4 := $(strip $(4)))
+
+  ifneq ($$(shell grep -q -F "$$(_ARG1)" $$(_ARG2); echo $$$$?),0)
+      $$(info -- $$(REPO_NAME)/symbol_export: export $$(_ARG3) found)
+  else
+      $$(info -- You disabled CONFIG_KALLSYMS_ALL and haven't export $$(_ARG3) in your kernel's $$(notdir $$(_ARG2)) file)
+      $$(error You should integrate $$(REPO_NAME) in your kernel. $$(_ARG4))
+  endif
+endef
+
+# Reason: selinux_hide
+$(eval $(call check_symbol_export, static void security_dump_masked_av, $(srctree)/security/selinux/ss/services.c, security_dump_masked_av func))
+$(eval $(call check_symbol_export, static void context_struct_compute_av, $(srctree)/security/selinux/ss/services.c, context_struct_compute_av func))
+
+# only before 4.2
+ifeq ($(shell test $(VERSION) -lt 4 && echo y),y)
+    $(eval $(call check_symbol_export, static struct security_operations selinux_ops, $(srctree)/security/selinux/missing.c, selinux_ops))
+endif
+"""
+SERVICES_C = ("static void context_struct_compute_av(struct policydb *policydb,\n\t\t\t\t      struct context *scontext);\n\n"
+              "static void security_dump_masked_av(struct policydb *policydb,\n\t\t\t\t    struct context *scontext)\n{\n}\n\n"
+              "static void context_struct_compute_av(struct policydb *policydb,\n\t\t\t\t      struct context *scontext)\n{\n}\n")
+
+
+class StaticExportTests(Fixture):
+    def setUp(self):
+        super().setUp()
+        write(self.src, "Makefile", "VERSION = 5\nPATCHLEVEL = 4\n")
+        write(self.src, "security/selinux/ss/services.c", SERVICES_C)
+        write(self.kernel, "tools/static_export_check.mk", EXPORT_MK)
+
+    def test_symbols_the_bakasu_check_names_lose_their_static(self):
+        action = hooks.export_checked_statics(self.src, self.kernel)
+        services = self.text("security/selinux/ss/services.c")
+        self.assertNotIn("static", services)
+        self.assertEqual(services.count("void context_struct_compute_av("), 2)
+        self.assertIn("security_dump_masked_av, context_struct_compute_av", action)
+        self.assertEqual(hooks.make_check(EXPORT_MK, self.src).returncode, 0)
+
+    def test_second_run_changes_nothing(self):
+        hooks.export_checked_statics(self.src, self.kernel)
+        before = self.text("security/selinux/ss/services.c")
+        self.assertIsNone(hooks.export_checked_statics(self.src, self.kernel))
+        self.assertEqual(self.text("security/selinux/ss/services.c"), before)
+
+    def test_checks_that_do_not_apply_to_this_kernel_are_not_touched(self):
+        # the 4.2 check names a file that does not exist: it must neither run nor block on 5.4
+        hooks.export_checked_statics(self.src, self.kernel)
+        self.assertFalse(Path(self.src, "security/selinux/missing.c").exists())
+
+    def test_donor_without_the_check_file_leaves_the_host_alone(self):
+        Path(self.kernel, "tools/static_export_check.mk").unlink()
+        self.assertIsNone(hooks.export_checked_statics(self.src, self.kernel))
+        self.assertIn("static void security_dump_masked_av", self.text("security/selinux/ss/services.c"))
+
+    def test_changed_macro_blocks(self):
+        Path(self.kernel, "tools/static_export_check.mk").write_text("# no macro here\n")
+        with self.assertRaises(Blocked):
+            hooks.export_checked_statics(self.src, self.kernel)
+
+    def test_an_unexpected_layout_blocks_without_writing(self):
+        text = "int x; static void security_dump_masked_av(void);\n" + SERVICES_C.replace(
+            "static void security_dump_masked_av", "  /* */ static void security_dump_masked_av", 1)
+        write(self.src, "security/selinux/ss/services.c", text)
+        with self.assertRaises(Blocked):
+            hooks.export_checked_statics(self.src, self.kernel)
+        self.assertEqual(self.text("security/selinux/ss/services.c"), text)
+
+    def test_part_of_the_whole_contract(self):
+        actions = hooks.adapt_and_verify(self.src, self.kernel)
+        self.assertEqual(len(actions), 4)
+        self.assertTrue(any("no longer static" in a and "services.c" in a for a in actions))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

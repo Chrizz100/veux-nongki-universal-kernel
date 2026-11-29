@@ -323,6 +323,27 @@ class TreeTests(unittest.TestCase):
         self.assertNotIn("restructured", text)
         self.assertIn("line50 stable fix", text)
 
+    def test_near_rule_follows_a_run_of_restructured_hunks_but_not_a_distant_fix(self):
+        vendor = "".join(f"line{i}\n" for i in range(1, 81))
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        lines = vendor.split("\n")
+        lines[9] = "struct clean_gen1_open_state state;"          # marked by the integration's own name
+        for index in (20, 30, 40, 50):                             # each 10 lines from the next: one run
+            lines[index] = f"state->line{index + 1}"
+        lines[75] = "line76 stable fix"                            # 25 lines from the run: not part of it
+        self.write("fs/a.c", "\n".join(lines))
+        stats = port.restore_tree(self.src, (), (), base="HEAD", near_files={"fs/a.c"})
+        text = (self.src / "fs/a.c").read_text()
+        self.assertEqual(stats["files"]["fs/a.c"]["restored"], 5)
+        self.assertNotIn("state->", text)
+        self.assertNotIn("clean_gen1", text)
+        self.assertIn("line76 stable fix", text)
+
+    def test_the_integrations_own_name_marks_a_hunk(self):
+        self.assertTrue(port.is_susfs_hunk({"old": [], "new": ["enum CLEAN_GEN1_OPEN_PHASE_FINAL;"]}))
+        self.assertFalse(port.is_susfs_hunk({"old": [], "new": ["enum clean_phase;"]}))
+
     def test_restore_ignores_files_missing_in_the_base(self):
         self.write("fs/a.c", "x\n")
         self.commit_vendor()

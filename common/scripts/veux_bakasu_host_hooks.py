@@ -3,20 +3,25 @@
 
 The rules are read from the BakaSU sources that are about to be built
 (kernel/tools/inline_hook_check.mk), so a new upstream hook requirement shows up as a
-precise "missing hook" blocker instead of a late compile or link error. Three known
+precise "missing hook" blocker instead of a late compile or link error. Four known
 differences between older ReSukiSU hosts and BakaSU 35289+ are repaired automatically.
-They were first proven by hand in VEUX_R13_CASS_UPDATE_BUILD.yml:
+The first three were first proven by hand in VEUX_R13_CASS_UPDATE_BUILD.yml:
 
 * fs/stat.c        needs ksu_handle_vfs_fstat() in vfs_statx_fd() (5.4 has no vfs_fstat body)
 * fs/exec.c        must not call ksu_handle_post_execve() any more; BakaSU reaches the
                    same place through the bprm_committed_creds LSM hook
 * security/selinux/hooks.c  inode_doinit_with_dentry() must not be static; BakaSU calls it
                    directly when CONFIG_KALLSYMS_ALL is off
+* every static symbol that BakaSU's own tools/static_export_check.mk demands to be exported
+  (selinux_hide: security_dump_masked_av, context_struct_compute_av in ss/services.c). The
+  makefile itself says which checks apply to this host, so a new demand needs no code change.
 
 Every adaptation is idempotent and refuses to guess: an unexpected preimage blocks.
 """
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 
 from veux_update_engine import Blocked, require
 
@@ -140,7 +145,68 @@ def export_inode_doinit(src, kernel_dir):
     return "security/selinux/hooks.c: inode_doinit_with_dentry is no longer static"
 
 
-ADAPTERS = (add_vfs_fstat_hook, drop_post_execve_call, export_inode_doinit)
+EXPORT_MACRO = re.compile(r"(?ms)^define check_symbol_export\n.*?^endef\n")
+EXPORT_PROBE = ("define check_symbol_export\n"
+                "  $(eval _ARG1 := $(strip $(1)))\n"
+                "  $(eval _ARG2 := $(strip $(2)))\n"
+                "  $(eval _ARG3 := $(strip $(3)))\n"
+                "  $$(info EXPORT|$$(_ARG1)|$$(_ARG2)|$$(_ARG3))\n"
+                "endef\n")
+
+
+def make_check(text, src):
+    """Evaluate a static_export_check.mk text against the host tree; returns the make process."""
+    src = Path(src).resolve()
+    mk = (src / "Makefile").read_text()
+    version = {k: re.search(rf"(?m)^{k}[ \t]*=[ \t]*(\d+)", mk) for k in ("VERSION", "PATCHLEVEL")}
+    require(all(version.values()), "host Makefile has no VERSION/PATCHLEVEL")
+    with tempfile.TemporaryDirectory() as tmp:
+        probe = Path(tmp, "check.mk")
+        probe.write_text(text + "\nall:\n\t@true\n")
+        return subprocess.run(
+            ["make", "-s", "-f", str(probe), f"srctree={src}", "REPO_NAME=BakaSU", "all",
+             *(f"{k}={m.group(1)}" for k, m in version.items())],
+            capture_output=True, text=True, timeout=120)
+
+
+def export_checked_statics(src, kernel_dir):
+    src, kernel_dir = Path(src).resolve(), Path(kernel_dir)
+    mk = kernel_dir / "tools/static_export_check.mk"
+    if not mk.is_file() or not (src / "Makefile").is_file():
+        return None
+    text = mk.read_text()
+    require(EXPORT_MACRO.search(text), "static_export_check.mk: the check_symbol_export macro changed")
+    probe = make_check(EXPORT_MACRO.sub(lambda m: EXPORT_PROBE, text, count=1), src)
+    require(probe.returncode == 0, "static_export_check.mk cannot be evaluated: " + probe.stderr[-300:])
+    changed = {}
+    for line in probe.stdout.splitlines():
+        if not line.startswith("EXPORT|"):
+            continue
+        parts = line.split("|", 3)
+        require(len(parts) == 4, f"static_export_check.mk: unreadable check line {line!r}")
+        _, symbol, path, name = parts
+        host = Path(path)
+        require(host.is_file() and host.resolve().is_relative_to(src), f"static export check names {path}, not a host file")
+        rel, body = host.relative_to(src), host.read_text()
+        if symbol not in body:
+            continue
+        require(symbol.startswith("static "), f"{rel}: {symbol!r} is not a plain static declaration")
+        exported = symbol.removeprefix("static ").lstrip()
+        pattern = re.compile(r"(?m)^([ \t]*)" + re.escape(symbol))
+        found = len(pattern.findall(body))
+        require(1 <= found == body.count(symbol) <= 3, f"{rel}: unexpected layout of {symbol!r} ({found} line starts, "
+                f"{body.count(symbol)} occurrences)")
+        host.write_text(pattern.sub(lambda m: m.group(1) + exported, body))
+        changed.setdefault(str(rel), []).append(name.split()[0])
+    if not changed:
+        return None
+    verdict = make_check(text, src)
+    require(verdict.returncode == 0, "BakaSU static export check still fails after the export adaptation: "
+            + (verdict.stdout + verdict.stderr)[-400:])
+    return "; ".join(f"{rel}: no longer static: {', '.join(names)}" for rel, names in changed.items())
+
+
+ADAPTERS = (add_vfs_fstat_hook, drop_post_execve_call, export_inode_doinit, export_checked_statics)
 
 
 def adapt_and_verify(src, kernel_dir):
