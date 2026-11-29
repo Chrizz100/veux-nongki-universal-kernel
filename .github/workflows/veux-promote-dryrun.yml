@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PROOF_RUN_ID: '46287836151'
-  DRYRUN_REVISION: '1'
+  DRYRUN_REVISION: '2'
 jobs:
   dryrun:
     name: Promote dry run
@@ -26,7 +26,7 @@ jobs:
     - name: Checkout exact project
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
-        fetch-depth: 1
+        fetch-depth: 0  # a local stand-in origin cannot take a shallow push
         persist-credentials: false
         ref: ${{ github.sha }}
     - name: Install python dependencies
