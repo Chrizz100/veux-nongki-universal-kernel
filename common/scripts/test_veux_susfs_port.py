@@ -138,7 +138,7 @@ class TreeTests(unittest.TestCase):
         lines.insert(36, "#ifdef CONFIG_KSU_SUSFS")               # pure insertion (SUSFS)
         del lines[31]                                             # plain deletion, no marker: stays
         self.write("fs/namei.c", "\n".join(lines))
-        stats = port.restore_tree(self.src)
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
         text = (self.src / "fs/namei.c").read_text()
         self.assertIn("line5 changed by a stable update", text)
         self.assertNotIn("susfs", text)
@@ -155,14 +155,40 @@ class TreeTests(unittest.TestCase):
         self.write("fs/clean.c", "a\nb changed\n")
         self.write("fs/susfs.c", "new file\n")
         subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
-        stats = port.restore_tree(self.src)
+        stats = port.restore_tree(self.src, (), (), base="HEAD")
         self.assertEqual(stats["files"], {})
         self.assertEqual((self.src / "fs/clean.c").read_text(), "a\nb changed\n")
 
     def test_restore_blocks_without_a_vendor_commit(self):
         self.write("fs/a.c", "x\n")
         with self.assertRaises(Blocked):
-            port.restore_tree(self.src)
+            port.restore_tree(self.src, (), ("a.c",))
+
+    def test_restore_finds_the_susfs_free_ancestor_and_keeps_later_non_susfs_changes(self):
+        vendor = "".join(f"line{i}\n" for i in range(1, 21))
+        self.write("fs/a.c", vendor)
+        self.commit_vendor()
+        self.write("fs/a.c", vendor.replace("line3\n", "line3 stable fix\n"))
+        self.commit_vendor()
+        self.write("fs/a.c", vendor.replace("line3\n", "line3 stable fix\n").replace("line9\n", "line9\nsusfs_hook();\n"))
+        self.commit_vendor()
+        stats = port.restore_tree(self.src, (), ("fs/a.c",))
+        self.assertEqual(stats["base_depth"], 1)
+        text = (self.src / "fs/a.c").read_text()
+        self.assertNotIn("susfs", text)
+        self.assertIn("line3 stable fix", text)
+
+    def test_marker_ignores_suspend_and_checksum_style_names(self):
+        for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "static bool sus_pending;"):
+            self.assertFalse(port.is_susfs_hunk({"old": [line], "new": []}), line)
+        for line in ("susfs_add_sus_path(p);", "#ifdef CONFIG_KSU_SUSFS", "ksu_handle_stat(x);", "AS_FLAGS_SUS_MAP"):
+            self.assertTrue(port.is_susfs_hunk({"old": [], "new": [line]}), line)
+
+    def test_patch_targets_lists_existing_files_only(self):
+        patch = Path(self._tmp.name, "p.patch")
+        patch.write_text("diff --git a/fs/namei.c b/fs/namei.c\n--- a/fs/namei.c\n+++ b/fs/namei.c\n"
+                         "diff --git a/fs/susfs.c b/fs/susfs.c\nnew file mode 100644\n--- /dev/null\n+++ b/fs/susfs.c\n")
+        self.assertEqual(port.patch_targets(patch), ["fs/namei.c"])
 
     def test_hook_script_runs_in_the_tree_and_is_removed_afterwards(self):
         script = Path(self._tmp.name, "hooks.sh")

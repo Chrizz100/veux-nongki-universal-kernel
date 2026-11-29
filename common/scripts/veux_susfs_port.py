@@ -226,7 +226,7 @@ def strip_tree(src, skip=()):
 
 
 # ---- step 0: take the old SUSFS/KSU hunks out by comparing with the vendor commit -----------
-MARKER = re.compile(r"susfs|CONFIG_KSU|\bksu|\bsus_|_sus_|is_sus", re.I)
+MARKER = re.compile(r"susfs|CONFIG_KSU|\bksu_|\bKSU\b|\bKSU_|\bSUS_|AS_FLAGS_SUS|BIT_SUS", re.I)
 HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
@@ -270,28 +270,54 @@ def restore_susfs_hunks(path, hunks):
     return len(chosen)
 
 
-def restore_tree(src, skip=()):
-    """Step 0. Needs the vendor commit as git HEAD of the tree; returns per-file hunk statistics."""
+def git_out(src, *args):
+    done = subprocess.run(["git", "-C", str(src), *args], capture_output=True, text=True, errors="surrogateescape")
+    return done
+
+
+def patch_targets(port):
+    """Existing files the port modifies (new files such as fs/susfs.c are not listed)."""
+    text = Path(port).read_text(errors="surrogateescape")
+    return sorted(set(re.findall(r"(?m)^diff --git a/(\S+) b/\S+\n(?!new file)", text)))
+
+
+def find_vendor_base(src, probe_files, limit=200):
+    """Newest first-parent ancestor of HEAD whose copy of the given files has no SUSFS text."""
+    revs = git_out(src, "rev-list", "--first-parent", "-n", str(limit), "HEAD").stdout.split()
+    for index, rev in enumerate(revs):
+        found = git_out(src, "grep", "-q", "-i", "-e", "susfs", rev, "--", *probe_files)
+        if found.returncode == 1:
+            return rev, index
+    return None, len(revs)
+
+
+def restore_tree(src, skip=(), probe_files=(), base=None):
+    """Step 0. Reverse the old SUSFS/KSU hunks by comparing with the tree's own vendor ancestor commit."""
     src = Path(src)
     skip = tuple(SKIP_DIRS) + tuple(skip)
-    head = subprocess.run(["git", "-C", str(src), "rev-parse", "--verify", "HEAD"], capture_output=True, text=True)
-    require(head.returncode == 0, "tree has no vendor commit to compare with (no git HEAD)")
+    head = git_out(src, "rev-parse", "--verify", "HEAD")
+    require(head.returncode == 0, "tree has no git history to compare with")
+    log = git_out(src, "log", "--first-parent", "-n", "8", "--format=%h %cs %s").stdout.splitlines()
+    depth = 0
+    if base is None:
+        require(probe_files, "no files given to recognise the SUSFS-free ancestor")
+        base, depth = find_vendor_base(src, list(probe_files))
+        require(base, "no ancestor commit without SUSFS found; history: " + " | ".join(log[:4]))
     allowed = {str(p.relative_to(src)) for p in host_sources(src, skip)}
-    changed = subprocess.run(["git", "-C", str(src), "diff", "--name-only", "-z", "HEAD"], capture_output=True,
-                             text=True, errors="surrogateescape", check=True).stdout.split("\0")
+    marked = git_out(src, "grep", "-l", "-I", "-i", "-E", r"susfs|CONFIG_KSU|\bksu_|\bKSU\b|\bKSU_|\bSUS_",
+                     "--", "*.c", "*.h", "*.S").stdout.split("\n")
     stats, total = {}, 0
-    for rel in sorted(r for r in changed if r in allowed):
-        diff = subprocess.run(["git", "-C", str(src), "diff", "--no-color", "--no-ext-diff", "--unified=0", "HEAD",
-                               "--", rel], capture_output=True, text=True, errors="surrogateescape",
-                              check=True).stdout
-        hunks = parse_hunks(diff)
-        marked = [h for h in hunks if is_susfs_hunk(h)]
-        if not marked:
+    for rel in sorted(r for r in marked if r in allowed):
+        diff = git_out(src, "diff", "--no-color", "--no-ext-diff", "--unified=0", base, "--", rel)
+        require(diff.returncode == 0, f"git diff failed for {rel}: {diff.stderr[:200]}")
+        hunks = parse_hunks(diff.stdout)
+        if not any(is_susfs_hunk(h) for h in hunks):
             continue
         restored = restore_susfs_hunks(src / rel, hunks)
         stats[rel] = {"hunks": len(hunks), "restored": restored}
         total += restored
-    return {"head": head.stdout.strip(), "files": stats, "restored_hunks": total,
+    return {"head": head.stdout.strip()[:12], "base": base[:12], "base_depth": depth, "log": log,
+            "files": stats, "restored_hunks": total,
             "kept_hunks": sum(v["hunks"] - v["restored"] for v in stats.values())}
 
 
@@ -404,10 +430,11 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
         return {"files": sum(1 for p in Path(vendor_kernel).rglob("*") if p.is_file())}
 
     def restore():
-        stats = restore_tree(src, skip)
+        stats = restore_tree(src, skip, patch_targets(port))
         files = stats.pop("files")
         stats["files"] = len(files)
         stats["detail"] = {f: f"{v['restored']}/{v['hunks']}" for f, v in list(files.items())[:60]}
+        stats["log"] = stats["log"][:4]
         return stats
 
     def strip():
