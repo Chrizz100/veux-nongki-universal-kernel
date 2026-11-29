@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PROOF_RUN_ID: '46293338258'
-  DRYRUN_REVISION: '6'
+  DRYRUN_REVISION: '7'
 jobs:
   dryrun:
     name: Promote dry run
@@ -72,7 +72,11 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_release_device.py promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
+        # The builds belong to the proof commit, so this checkout is that commit. The promotion code to
+        # test is the one of the workflow's own commit: take its wrapper from there, outside the tree.
+        mkdir -p "$RUNNER_TEMP/current-scripts"
+        git show "${{ github.sha }}:common/scripts/veux_auto_follow.py" > "$RUNNER_TEMP/current-scripts/veux_auto_follow.py"
+        PYTHONPATH="$PWD/common/scripts" "$RUNNER_TEMP/veux-python/bin/python" -u "$RUNNER_TEMP/current-scripts/veux_auto_follow.py" promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
     - name: What the promotion would have committed
       if: always()
       shell: bash

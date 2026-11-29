@@ -159,7 +159,7 @@ jobs:
         export GIT_CONFIG_COUNT=1
         export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
         export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_HEADER"
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_release_device.py promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
     - name: Publish failure diagnostics
       if: failure()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

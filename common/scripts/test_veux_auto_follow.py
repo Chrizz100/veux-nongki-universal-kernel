@@ -254,10 +254,28 @@ class SusfsPortWiringTests(unittest.TestCase):
 
     def test_worker_installs_the_port_before_the_device_worker_runs(self):
         source = Path(a.__file__).read_text()
-        order = [source.index(name) for name in ("install_susfs_port()\n", "install_bakasu_normalizer()\n",
-                                                 "device = install_host_hooks()", "return device.main()")]
+        worker = source.index('sys.argv[1] == "worker"')
+        order = [source.index(name, worker) for name in ("install_susfs_port()\n", "install_bakasu_normalizer()\n",
+                                                         "device = install_host_hooks()", "return device.main()")]
         self.assertEqual(order, sorted(order))
         self.assertGreater(source.index("def main"), source.index("def install_susfs_port"))
+
+
+class PromoteWiringTests(unittest.TestCase):
+    def test_promote_installs_the_staging_wrapper_then_runs_the_device_entry_point(self):
+        import veux_release_device as device
+        order = []
+        with mock.patch.object(a, "install_git_retry", lambda: order.append("retry")), \
+                mock.patch.object(a, "install_bakasu_normalizer", lambda: order.append("normalizer")), \
+                mock.patch.object(device, "main", lambda: order.append(tuple(a.sys.argv)) or 0), \
+                mock.patch.object(a.sys, "argv", ["veux_auto_follow.py", "promote", "--bundle", "b"]):
+            self.assertEqual(a.main(), 0)
+        self.assertEqual(order, ["retry", "normalizer", ("veux_release_device.py", "promote", "--bundle", "b")])
+
+    def test_the_updater_workflow_promotes_through_the_wrapper(self):
+        text = (Path(__file__).resolve().parents[2] / ".github/workflows/veux-all-in-one-updater-v4.yml").read_text()
+        self.assertEqual(text.count("veux_auto_follow.py promote"), 1)
+        self.assertNotIn("veux_release_device.py promote", text)
 
 
 class GitRetryTests(unittest.TestCase):

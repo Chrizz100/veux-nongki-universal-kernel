@@ -467,7 +467,23 @@ def install_failure_sources(device):
     device.preserve_device_diagnostics = preserve_and_keep
 
 
+def run_promote():
+    """veux_release_device.py promote, with the BakaSU staging that the workers use.
+
+    Promotion stages the BakaSU snapshot with the same engine function (normalized_resukisu)
+    that the build used, so it needs the same compatibility wrapper, or it would stop on a
+    BakaSU that renamed the module feature after all six builds had passed.
+    """
+    install_git_retry()
+    install_bakasu_normalizer()
+    import veux_release_device as device
+    sys.argv = ["veux_release_device.py", *sys.argv[1:]]
+    return device.main()
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "promote":
+        return run_promote()
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         install_git_retry()
         install_susfs_port()
@@ -481,6 +497,7 @@ def main():
     p = sub.add_parser("resolve")
     p.add_argument("--work", type=Path, required=True)
     sub.add_parser("worker", help="veux_release_device.py worker plus automatic BakaSU host hooks")
+    sub.add_parser("promote", help="veux_release_device.py promote with the BakaSU staging wrapper")
     q = sub.add_parser("probe-susfs-port")
     q.add_argument("--kernel", required=True)
     q.add_argument("--work", type=Path, required=True)

@@ -374,7 +374,9 @@ class DeviceTests(unittest.TestCase):
         wrapper = (e.REPO / 'common/scripts/veux_auto_follow.py').read_text()
         self.assertIn('import veux_release_device as device', wrapper)
         self.assertIn('return device.main()', wrapper)
-        self.assertEqual(run.count('veux_release_device.py promote'), 1)
+        # Promotion stages the BakaSU snapshot with the same engine function and so goes through the wrapper too.
+        self.assertEqual(run.count('veux_auto_follow.py promote'), 1)
+        self.assertNotIn('veux_release_device.py promote', run)
         self.assertNotIn('veux_release.py worker', run)
         self.assertIn('test_veux_device_fixes.py', run)
 
