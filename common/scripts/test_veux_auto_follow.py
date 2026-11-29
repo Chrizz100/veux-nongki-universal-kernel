@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 import veux_auto_follow as a
 import veux_current_components as c
@@ -157,6 +158,59 @@ class ReportTests(unittest.TestCase):
                     os.environ.pop("GITHUB_STEP_SUMMARY")
                 else:
                     os.environ["GITHUB_STEP_SUMMARY"] = old
+
+
+class WorkerWiringTests(unittest.TestCase):
+    """The frozen worker is reused; host hooks run after both of its source entry points."""
+
+    def setUp(self):
+        import veux_release as release
+        self.release, self.engine = release, e
+        saved = (e.apply_update, release.replay_current)
+        self.addCleanup(lambda: (setattr(e, "apply_update", saved[0]), setattr(release, "replay_current", saved[1])))
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.src = Path(self.tmp.name)
+        self.calls = []
+        e.apply_update = lambda src, state, bundle, work: self.calls.append("apply") or "targets"
+        release.replay_current = lambda src, label, targets: self.calls.append("replay") or self.replayed
+        self.replayed = True
+
+    def install(self):
+        patches = (mock.patch.object(e, "topology", lambda src: (self.src / "vendor", [])),
+                   mock.patch("veux_bakasu_host_hooks.adapt_and_verify",
+                              lambda src, kernel: self.calls.append(("hooks", str(kernel))) or ["x"]))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return a.install_host_hooks()
+
+    def test_fresh_update_adapts_after_the_engine(self):
+        self.install()
+        work = self.src / "work"
+        work.mkdir()
+        self.assertEqual(e.apply_update(self.src, {}, Path("b"), work), "targets")
+        self.assertEqual(self.calls, ["apply", ("hooks", str(self.src / "vendor/kernel"))])
+        self.assertIn('"status": "PASS"', (work / "HOST-HOOKS.json").read_text())
+
+    def test_replayed_state_is_adapted_too(self):
+        self.install()
+        self.assertTrue(self.release.replay_current(self.src, "5.4.274", {}))
+        self.assertEqual(self.calls, ["replay", ("hooks", str(self.src / "vendor/kernel"))])
+
+    def test_no_replay_means_no_adaptation(self):
+        self.install()
+        self.replayed = False
+        self.assertFalse(self.release.replay_current(self.src, "5.4.274", {}))
+        self.assertEqual(self.calls, ["replay"])
+
+    def test_blocked_hooks_stop_the_worker(self):
+        def refuse(src, kernel):
+            raise e.Blocked("missing hook")
+        self.install()
+        with mock.patch("veux_bakasu_host_hooks.adapt_and_verify", refuse):
+            with self.assertRaises(e.Blocked):
+                e.apply_update(self.src, {}, Path("b"), self.src)
 
 
 if __name__ == "__main__":

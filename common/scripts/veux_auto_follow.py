@@ -201,11 +201,55 @@ def resolve(work):
     return result
 
 
+def install_host_hooks():
+    """Make the regular device worker repair BakaSU host hooks after every source build.
+
+    The frozen worker calls engine.apply_update() for fresh upstreams and
+    release.replay_current() for an already integrated state. Both are wrapped here, so
+    the hash-pinned engine and device worker stay untouched. The adaptations are
+    idempotent, so a replay that already carries the overlay edits changes nothing.
+    """
+    import veux_release as release
+    import veux_release_device as device
+    import veux_update_engine as engine
+    import veux_bakasu_host_hooks as hooks
+
+    def adapt(src, work=None):
+        vendor, _ = engine.topology(src)
+        actions = hooks.adapt_and_verify(src, vendor / "kernel")
+        for line in actions:
+            print(f"HOST-HOOK: {line}", flush=True)
+        print(f"HOST-HOOKS=PASS ({len(actions)} adaptations)", flush=True)
+        if work is not None:
+            write_json(Path(work) / "HOST-HOOKS.json", {"actions": actions, "status": "PASS"})
+
+    apply_update, replay_current = engine.apply_update, release.replay_current
+
+    def apply_and_adapt(src, source_state, bundle, work):
+        result = apply_update(src, source_state, bundle, work)
+        adapt(src, work)
+        return result
+
+    def replay_and_adapt(src, label, targets):
+        replayed = replay_current(src, label, targets)
+        if replayed:
+            adapt(src)
+        return replayed
+
+    engine.apply_update, release.replay_current = apply_and_adapt, replay_and_adapt
+    return device
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "worker":
+        device = install_host_hooks()
+        sys.argv = ["veux_release_device.py", *sys.argv[1:]]
+        return device.main()
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("resolve")
     p.add_argument("--work", type=Path, required=True)
+    sub.add_parser("worker", help="veux_release_device.py worker plus automatic BakaSU host hooks")
     args = parser.parse_args()
     try:
         resolve(args.work.resolve())

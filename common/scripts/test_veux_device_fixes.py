@@ -367,7 +367,13 @@ class DeviceTests(unittest.TestCase):
         workflow = e.yaml_read(e.REPO / '.github/workflows/veux-all-in-one-updater-v4.yml')
         steps = workflow['jobs']['update']['steps']
         run = '\n'.join(s.get('run', '') for s in steps)
-        self.assertEqual(run.count('veux_release_device.py worker'), 6)
+        # The required device worker is reached through the auto-follow wrapper, which only
+        # adds BakaSU host hooks around it and then delegates to veux_release_device.main().
+        self.assertEqual(run.count('veux_auto_follow.py worker'), 6)
+        self.assertNotIn('veux_release_device.py worker', run)
+        wrapper = (e.REPO / 'common/scripts/veux_auto_follow.py').read_text()
+        self.assertIn('import veux_release_device as device', wrapper)
+        self.assertIn('return device.main()', wrapper)
         self.assertEqual(run.count('veux_release_device.py promote'), 1)
         self.assertNotIn('veux_release.py worker', run)
         self.assertIn('test_veux_device_fixes.py', run)
