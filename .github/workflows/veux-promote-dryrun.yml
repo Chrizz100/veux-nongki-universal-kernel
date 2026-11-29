@@ -16,7 +16,7 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
   PROOF_RUN_ID: '46287836151'
-  DRYRUN_REVISION: '3'
+  DRYRUN_REVISION: '4'
 jobs:
   dryrun:
     name: Promote dry run
@@ -28,7 +28,7 @@ jobs:
       with:
         fetch-depth: 0  # a local stand-in origin cannot take a shallow push
         persist-credentials: false
-        ref: ${{ github.sha }}
+        ref: 5ed1c8ea6b28c7ed815695d0666f465f0b33d301  # the commit the six proof builds were made from; their results name it
     - name: Install python dependencies
       shell: bash
       run: |
