@@ -216,6 +216,34 @@ jobs:
           PY
           git -C "$SRC" diff -- fs/exec.c
 
+      - name: inode_doinit_with_dentry für BakaSU selinux_hide sichtbar machen
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/selinux-export.log") 2>&1
+          grep -q 'extern int inode_doinit_with_dentry' "$SRC/KernelSU/kernel/feature/selinux_hide/selinux_hide_auto.c"
+          python3 -I - "$SRC" <<'PY'
+          """Macht inode_doinit_with_dentry in security/selinux/hooks.c nicht-statisch.
+
+          BakaSU 35289 (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
+          CONFIG_KALLSYMS_ALL direkt auf. In Linux 5.4 ist sie static, der Link von vmlinux
+          scheitert dann mit "undefined symbol: inode_doinit_with_dentry". Die Prüfung in
+          BakaSU tools/static_export_check.mk greift nur bei Kerneln ohne selinux_state und
+          erkennt den Fall deshalb nicht. Kein EXPORT_SYMBOL: die Modulschnittstelle bleibt gleich.
+          """
+          import sys
+          from pathlib import Path
+
+          hooks = Path(sys.argv[1]) / "security/selinux/hooks.c"
+          text = hooks.read_text()
+          alt = "static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)"
+          neu = "int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)"
+          if text.count(alt) != 2:
+              raise SystemExit(f"erwartet 2 static-Stellen von inode_doinit_with_dentry, gefunden {text.count(alt)}")
+          hooks.write_text(text.replace(alt, neu))
+          print("inode_doinit_with_dentry ist in security/selinux/hooks.c nicht mehr static")
+          PY
+          git -C "$SRC" diff -- security/selinux/hooks.c
+
       - name: Hooks wie inline_hook_check.mk von BakaSU vorab prüfen
         run: |
           set -uo pipefail
@@ -237,6 +265,7 @@ jobs:
           noetig ksu_handle_setresuid kernel/sys.c
           noetig ksu_handle_execveat fs/exec.c
           veraltet ksu_handle_post_execve fs/exec.c
+          veraltet 'static int inode_doinit_with_dentry' security/selinux/hooks.c
           noetig ksu_handle_faccessat fs/open.c
           noetig ksu_handle_sys_read fs/read_write.c
           noetig ksu_handle_stat fs/stat.c
