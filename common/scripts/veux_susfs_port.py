@@ -615,3 +615,39 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
             break
     report["status"] = "FAIL" if any(s["status"] == "FAIL" for s in report["steps"].values()) else "PASS"
     return report
+
+
+# ---- the whole conversion as the updater runs it --------------------------------------------
+PORT_REPOSITORY = "https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd.git"
+PORT_PATCH_PATH = "Patches/Patch/susfs_patch_to_5.4.patch"
+PORT_SCRIPT_PATH = "Patches/susfs_inline_hook_patches.sh"
+
+
+def port_version(patch):
+    """SUSFS version the third-party 5.4 port declares (it adds include/linux/susfs_def.h)."""
+    found = re.search(r'(?m)^\+#define SUSFS_VERSION "v?([^"]+)"', Path(patch).read_text(errors="replace"))
+    require(found is not None, "the SUSFS 5.4 port declares no SUSFS_VERSION")
+    return found[1]
+
+
+def convert(src, skip, port_repo, work):
+    """Old SUSFS/KSU layer out, third-party 5.4 port in. BakaSU must already be in place; its host-hook
+    adapters run afterwards. Raises Blocked with the reason on any step that cannot be proven."""
+    src, port_repo, work = Path(src), Path(port_repo), Path(work)
+    patch, script = port_repo / PORT_PATCH_PATH, port_repo / PORT_SCRIPT_PATH
+    require(patch.is_file() and script.is_file(), "SUSFS port files missing in the port repository")
+    work.mkdir(parents=True, exist_ok=True)
+    targets = patch_targets(patch)
+    report = {"restore": restore_tree(src, skip, targets, near_files=set(targets))}
+    report["restore"]["files"] = {f: {k: v for k, v in row.items() if k != "near"} | {"near": len(row["near"])}
+                                  for f, row in report["restore"]["files"].items()}
+    changed, leftovers = strip_tree(src, skip)
+    real = [l for l in leftovers if re.search(r"(?i)susfs|CONFIG_KSU|\bksu_", l)
+            and not l.startswith(("out", "arch/mips/"))]
+    require(not real, "old SUSFS/KSU layer remains after removal: " + "; ".join(real[:5]))
+    report["strip"] = {"changed": len(changed)}
+    report["port"] = apply_port(src, patch, work)
+    report["hooks"] = run_hook_script(src, script)
+    for rel in ("fs/susfs.c", "include/linux/susfs.h", "include/linux/susfs_def.h"):
+        require((src / rel).is_file(), f"the port did not create {rel}")
+    return report

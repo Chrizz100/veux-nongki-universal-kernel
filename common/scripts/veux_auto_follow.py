@@ -61,6 +61,44 @@ def report_upstream(errors, notes):
             f.write(text)
 
 
+PORT_FILE = "susfs-port.json"
+
+
+def sha256_of(path):
+    import hashlib
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def fetch_port(work):
+    """Clone the authors' newest SUSFS 5.4 port and pin what the workers will use."""
+    import veux_susfs_port as port
+    work = Path(work)
+    remote = run(["git", "ls-remote", "--exit-code", port.PORT_REPOSITORY, "HEAD"], timeout=90).split()
+    require(len(remote) >= 2 and SHA.fullmatch(remote[0]), "ambiguous SUSFS port upstream identity")
+    dest = work / "susfs-port"
+    checkout(port.PORT_REPOSITORY, remote[0], dest, full=False)
+    manifest = {"repository": port.PORT_REPOSITORY, "commit": remote[0],
+                "patch": port.PORT_PATCH_PATH, "patch_sha256": sha256_of(dest / port.PORT_PATCH_PATH),
+                "script": port.PORT_SCRIPT_PATH, "script_sha256": sha256_of(dest / port.PORT_SCRIPT_PATH),
+                "version": port.port_version(dest / port.PORT_PATCH_PATH)}
+    write_json(work / PORT_FILE, manifest)
+    return manifest
+
+
+def verified_port(bundle):
+    """The port exactly as resolve pinned it; any drift between resolve and worker blocks."""
+    import veux_susfs_port as port
+    bundle = Path(bundle)
+    manifest = json.loads((bundle / PORT_FILE).read_text())
+    dest = bundle / "susfs-port"
+    require(git(dest, "rev-parse", "HEAD") == manifest["commit"], "SUSFS port checkout drifted")
+    require(not git(dest, "status", "--porcelain"), "SUSFS port checkout is dirty")
+    require(sha256_of(dest / manifest["patch"]) == manifest["patch_sha256"], "SUSFS port patch drifted")
+    require(sha256_of(dest / manifest["script"]) == manifest["script_sha256"], "SUSFS port script drifted")
+    require(port.port_version(dest / manifest["patch"]) == manifest["version"], "SUSFS port version drifted")
+    return manifest, dest
+
+
 def resolve(work):
     """Resolve only FROM CURRENT_BUILD integration; fail closed on unreviewed changes."""
     cfg, fleet = check_repo()
@@ -159,15 +197,13 @@ def resolve(work):
             if entry["version"] != str(old.get("version")):
                 notes.append(f"SUSFS {old.get('version')} -> {entry['version']}: OPEN_REDIRECT/SRCU "
                              "backports are checked during integration and compile")
-            # Early, complete verdict instead of a late failure inside the first worker.
-            for baseline in sorted({r["baseline_susfs"] for r in cfg["lineages"].values()}):
-                problems = susfs_topology_problems(git(donor, "show", f"{baseline}:{SUSFS_HOST_PATCH}"),
-                                                   (donor / SUSFS_HOST_PATCH).read_text())
-                if problems:
-                    errors.append(f"susfs: upstream host patch changed structurally since {baseline[:8]} "
-                                  f"({'; '.join(problems)}); the 5.4 trees need a ported or backported patch, "
-                                  "the hunk-wise delta merge cannot apply it")
-                    break
+            # The 5.4 trees take SUSFS through the third-party 5.4 port, not the 5.10 host patch, so the
+            # upstream host patch topology does not matter here; the port has to carry upstream's version.
+            port = fetch_port(work)
+            result["susfs_port"] = port  # kept beside, not inside, the component entry the frozen code compares
+            if port["version"] != entry["version"]:
+                errors.append(f"susfs: the 5.4 port {port['repository']} @ {port['commit'][:8]} is at SUSFS "
+                              f"{port['version']}, upstream is {entry['version']}; not integrable until the port follows")
         else:
             header = (donor / "kernel/src/nomount.h").read_text()
             direct = re.search(r'#define\s+NOMOUNT_VERSION\s+"([^\"]+)"', header)
@@ -237,6 +273,34 @@ def probe_susfs_port(args):
     return 0 if report["status"] == "PASS" else 1
 
 
+def install_susfs_port():
+    """Replace the engine's hunk-wise SUSFS delta merge by the 5.4 port conversion (worker side).
+
+    apply_update() calls validate_susfs_base() and integrate_susfs() through the engine module, so
+    swapping those two names leaves the hash-pinned engine file untouched.
+    """
+    import veux_susfs_port as port
+    import veux_update_engine as engine
+
+    def validate(src, donor, base, target):
+        verified_port(Path(donor).parent)
+        return "port"
+
+    def integrate(src, donor, base, target, work):
+        bundle = Path(donor).parent
+        manifest, repo = verified_port(bundle)
+        vendor, mirrors = engine.topology(src)
+        skip = [str(p.relative_to(src)) for p in (vendor, *mirrors)] + ["drivers/kernelsu"]
+        report = port.convert(src, skip, repo, Path(work) / "susfs-port")
+        report["port"] = {"manifest": manifest, "applied": report["port"]}
+        write_json(Path(work) / "SUSFS-PORT.json", report)
+        print(f"SUSFS-PORT=PASS version={manifest['version']} commit={manifest['commit'][:8]} "
+              f"restored={report['restore']['restored_hunks']} kept={report['restore']['kept_hunks']}", flush=True)
+
+    engine.validate_susfs_base = validate
+    engine.integrate_susfs = integrate
+
+
 def install_host_hooks():
     """Make the regular device worker repair BakaSU host hooks after every source build.
 
@@ -278,6 +342,7 @@ def install_host_hooks():
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
+        install_susfs_port()
         device = install_host_hooks()
         sys.argv = ["veux_release_device.py", *sys.argv[1:]]
         return device.main()

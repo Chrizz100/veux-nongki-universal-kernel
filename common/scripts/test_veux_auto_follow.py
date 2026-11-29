@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import json
 import unittest
 from unittest import mock
 
@@ -211,6 +212,50 @@ class WorkerWiringTests(unittest.TestCase):
         with mock.patch("veux_bakasu_host_hooks.adapt_and_verify", refuse):
             with self.assertRaises(e.Blocked):
                 e.apply_update(self.src, {}, Path("b"), self.src)
+
+
+class SusfsPortWiringTests(unittest.TestCase):
+    def make_bundle(self, root, version="v2.4.0"):
+        repo = Path(root, "susfs-port")
+        (repo / "Patches/Patch").mkdir(parents=True)
+        (repo / "Patches/Patch/susfs_patch_to_5.4.patch").write_text(
+            f'diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h\nnew file mode 100644\n'
+            f'--- /dev/null\n+++ b/include/linux/susfs_def.h\n@@ -0,0 +1,1 @@\n+#define SUSFS_VERSION "{version}"\n')
+        (repo / "Patches/susfs_inline_hook_patches.sh").write_text("#!/bin/bash\n")
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "p"],
+                       check=True)
+        import veux_susfs_port as port
+        manifest = {"repository": "x", "commit": a.git(repo, "rev-parse", "HEAD"),
+                    "patch": port.PORT_PATCH_PATH, "patch_sha256": a.sha256_of(repo / port.PORT_PATCH_PATH),
+                    "script": port.PORT_SCRIPT_PATH, "script_sha256": a.sha256_of(repo / port.PORT_SCRIPT_PATH),
+                    "version": version.lstrip("v")}
+        Path(root, a.PORT_FILE).write_text(json.dumps(manifest))
+        return repo, manifest
+
+    def test_verified_port_accepts_the_pinned_checkout_and_blocks_on_drift(self):
+        with tempfile.TemporaryDirectory() as root:
+            repo, manifest = self.make_bundle(root)
+            self.assertEqual(a.verified_port(root)[0]["version"], "2.4.0")
+            (repo / "Patches/susfs_inline_hook_patches.sh").write_text("#!/bin/bash\necho changed\n")
+            with self.assertRaises(a.Blocked):
+                a.verified_port(root)
+
+    def test_install_swaps_only_the_two_engine_names_used_by_apply_update(self):
+        import veux_update_engine as engine
+        with mock.patch.object(engine, "validate_susfs_base"), mock.patch.object(engine, "integrate_susfs"):
+            a.install_susfs_port()
+            self.assertEqual(engine.integrate_susfs.__module__, "veux_auto_follow")
+            self.assertEqual(engine.validate_susfs_base.__module__, "veux_auto_follow")
+            with tempfile.TemporaryDirectory() as root:
+                self.make_bundle(root)
+                self.assertEqual(engine.validate_susfs_base(Path("src"), Path(root, "susfs"), "b", "t"), "port")
+
+    def test_worker_installs_the_port_before_the_device_worker_runs(self):
+        source = Path(a.__file__).read_text()
+        self.assertLess(source.index("install_susfs_port()\n        device = install_host_hooks()"),
+                        source.index("return device.main()"))
 
 
 if __name__ == "__main__":

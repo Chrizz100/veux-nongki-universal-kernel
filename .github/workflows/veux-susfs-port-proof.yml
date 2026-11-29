@@ -1,0 +1,69 @@
+---
+name: VEUX SUSFS Port Proof - real worker build per lineage (publishes nothing, promotes nothing)
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+    - updater-auto-follow-bakasu
+    paths:
+    - .github/workflows/veux-susfs-port-proof.yml
+permissions:
+  contents: read
+concurrency:
+  group: veux-susfs-port-proof-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  proof:
+    name: Proof ${{ matrix.kernel }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ['5.4.274', '5.4.292']
+    steps:
+    - name: Checkout exact project
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+        ref: ${{ github.sha }}
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+    - name: Unit tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        for t in test_veux_susfs_port test_veux_bakasu_host_hooks test_veux_auto_follow test_veux_update_engine test_veux_release test_veux_source_transport; do
+          "$RUNNER_TEMP/veux-python/bin/python" "common/scripts/$t.py"
+        done
+    - name: Resolve and authenticate upstreams
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+    - name: Build and validate ${{ matrix.kernel }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel "${{ matrix.kernel }}" --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}"
+    - name: Keep the build evidence
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: susfs-port-proof-${{ matrix.kernel }}
+        path: |
+          ${{ runner.temp }}/veux-public/${{ matrix.kernel }}/
+          ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/*.json
+          ${{ runner.temp }}/veux-targets/*.json
+        if-no-files-found: ignore
+        retention-days: 14
+        compression-level: 0

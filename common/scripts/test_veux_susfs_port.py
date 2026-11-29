@@ -280,6 +280,29 @@ class TreeTests(unittest.TestCase):
         stats = port.restore_tree(self.src, (), (), base="HEAD")
         self.assertEqual(stats["files"], {})
 
+    def test_convert_removes_the_old_layer_applies_the_port_and_runs_the_hook_script(self):
+        self.write("fs/namei.c", "int a;\nint b;\nint c;\n")
+        self.commit_vendor()
+        self.write("fs/namei.c", "int a;\nint susfs_old;\nint b;\n#ifdef CONFIG_KSU_SUSFS\nold();\n#endif\nint c;\n")
+        self.write("fs/susfs.c", "old\n")
+        port_repo = Path(self._tmp.name, "portrepo")
+        (port_repo / "Patches/Patch").mkdir(parents=True)
+        (port_repo / "Patches/Patch/susfs_patch_to_5.4.patch").write_text(
+            "diff --git a/fs/namei.c b/fs/namei.c\n--- a/fs/namei.c\n+++ b/fs/namei.c\n@@ -1,3 +1,4 @@\n int a;\n int b;\n"
+            "+int susfs_new;\n int c;\n"
+            "diff --git a/fs/susfs.c b/fs/susfs.c\nnew file mode 100644\n--- /dev/null\n+++ b/fs/susfs.c\n@@ -0,0 +1 @@\n+new\n"
+            "diff --git a/include/linux/susfs.h b/include/linux/susfs.h\nnew file mode 100644\n--- /dev/null\n"
+            "+++ b/include/linux/susfs.h\n@@ -0,0 +1 @@\n+h\n"
+            "diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h\nnew file mode 100644\n--- /dev/null\n"
+            "+++ b/include/linux/susfs_def.h\n@@ -0,0 +1 @@\n+#define SUSFS_VERSION \"v9.9.9\"\n")
+        (port_repo / "Patches/susfs_inline_hook_patches.sh").write_text('#!/bin/bash\necho "[+] fs/exec.c Patched!"\n')
+        self.assertEqual(port.port_version(port_repo / "Patches/Patch/susfs_patch_to_5.4.patch"), "9.9.9")
+        report = port.convert(self.src, (), port_repo, Path(self._tmp.name, "work"))
+        self.assertEqual((self.src / "fs/namei.c").read_text(), "int a;\nint b;\nint susfs_new;\nint c;\n")
+        self.assertEqual((self.src / "fs/susfs.c").read_text(), "new\n")
+        self.assertEqual(report["hooks"], ["[+] fs/exec.c Patched!"])
+        self.assertEqual(report["restore"]["restored_hunks"], 2)
+
     def test_marker_ignores_suspend_and_checksum_style_names(self):
         for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "resume_suspended_devices();"):
             self.assertFalse(port.is_susfs_hunk({"old": [line], "new": []}), line)
