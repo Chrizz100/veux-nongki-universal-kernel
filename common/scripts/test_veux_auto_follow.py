@@ -254,8 +254,53 @@ class SusfsPortWiringTests(unittest.TestCase):
 
     def test_worker_installs_the_port_before_the_device_worker_runs(self):
         source = Path(a.__file__).read_text()
-        self.assertLess(source.index("install_susfs_port()\n        device = install_host_hooks()"),
-                        source.index("return device.main()"))
+        order = [source.index(name) for name in ("install_susfs_port()\n", "install_bakasu_normalizer()\n",
+                                                 "device = install_host_hooks()", "return device.main()")]
+        self.assertEqual(order, sorted(order))
+        self.assertGreater(source.index("def main"), source.index("def install_susfs_port"))
+
+
+class BakasuNormalizerTests(unittest.TestCase):
+    START = '$(shell cd $(KSU_SRC); [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow)\n'
+    END = 'KSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null || echo "unknown")\n'
+    ENTRY = {"local_version": 7, "version": "30707", "tag": "v1", "commit": "a" * 40, "ref": "refs/heads/main"}
+
+    def donor(self, root, feature):
+        donor = Path(root, "donor")
+        (donor / "kernel").mkdir(parents=True)
+        (donor / "uapi").mkdir()
+        (donor / "LICENSE").write_text("x")
+        (donor / "kernel/Kbuild").write_text(
+            f"a := 1\n{self.START}junk := 1\n{self.END}kernelsu-objs += feature/{feature}.o\n")
+        return donor
+
+    def test_renamed_module_feature_keeps_the_feature_and_sets_the_identity(self):
+        import veux_update_engine as engine
+        with mock.patch.object(engine, "normalized_resukisu", engine.normalized_resukisu), \
+                tempfile.TemporaryDirectory() as root:
+            a.install_bakasu_normalizer()
+            stage = engine.normalized_resukisu(self.donor(root, "module_blacklist"), self.ENTRY, Path(root, "stage"))
+            text = (stage / "kernel/Kbuild").read_text()
+            self.assertIn("KSU_VERSION := 30707\n", text)
+            self.assertIn("feature/module_blacklist.o", text)
+            self.assertNotIn("junk", text)
+
+    def test_old_module_filter_layout_still_goes_through_the_engine_normalizer(self):
+        import veux_update_engine as engine
+        calls = []
+        with mock.patch.object(engine, "normalized_resukisu", lambda *args: calls.append(args) or args[2]), \
+                tempfile.TemporaryDirectory() as root:
+            a.install_bakasu_normalizer()
+            engine.normalized_resukisu(self.donor(root, "module_load_filter"), self.ENTRY, Path(root, "stage"))
+            self.assertEqual(len(calls), 1)
+
+    def test_layout_without_any_module_feature_blocks(self):
+        import veux_update_engine as engine
+        with mock.patch.object(engine, "normalized_resukisu", engine.normalized_resukisu), \
+                tempfile.TemporaryDirectory() as root:
+            a.install_bakasu_normalizer()
+            with self.assertRaises(a.Blocked):
+                engine.normalized_resukisu(self.donor(root, "something_else"), self.ENTRY, Path(root, "stage"))
 
 
 if __name__ == "__main__":

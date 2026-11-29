@@ -16,6 +16,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 
@@ -301,6 +302,43 @@ def install_susfs_port():
     engine.integrate_susfs = integrate
 
 
+def install_bakasu_normalizer():
+    """Let the engine's BakaSU staging accept BakaSU's renamed module feature.
+
+    The engine strips the old module_load_filter feature. BakaSU renamed it to module_blacklist (a
+    conditionally compiled compat feature that the R13 build already ships), so a donor without
+    module_load_filter only needs the identity block normalised and keeps everything else.
+    """
+    import veux_update_engine as engine
+    original = engine.normalized_resukisu
+
+    def normalized(donor, entry, dest):
+        donor = Path(donor)
+        if "module_load_filter" in (donor / "kernel/Kbuild").read_text():
+            return original(donor, entry, dest)
+        dest = Path(dest)
+        dest.mkdir()
+        for part in ("kernel", "uapi"):
+            shutil.copytree(donor / part, dest / part, symlinks=True)
+        shutil.copy2(donor / "LICENSE", dest / "LICENSE")
+        kbuild = dest / "kernel/Kbuild"
+        text = kbuild.read_text()
+        start = '$(shell cd $(KSU_SRC); [ -f ../.git/shallow ] && $(GIT_BIN) fetch --unshallow)\n'
+        end = ('KSU_BRANCH_NAME := $(shell cd $(KSU_SRC); $(GIT_BIN) branch --show-current 2>/dev/null '
+               '|| echo "unknown")\n')
+        require(text.count(start) == text.count(end) == 1, "Kbuild identity block changed")
+        low, high = text.index(start), text.index(end) + len(end)
+        text = (text[:low] + f"KSU_LOCAL_VERSION := {entry['local_version']}\nKSU_VERSION := {entry['version']}\n"
+                f"KSU_TAG_NAME := {entry['tag']}\nKSU_COMMIT_SHA := {entry['commit'][:8]}\n"
+                f"KSU_BRANCH_NAME := {entry['ref'].removeprefix('refs/heads/')}\n" + text[high:])
+        kbuild.write_text(text)
+        require("feature/module_blacklist.o" in text, "BakaSU module feature layout changed")
+        return dest
+
+    engine.normalized_resukisu = normalized
+    return normalized
+
+
 def install_host_hooks():
     """Make the regular device worker repair BakaSU host hooks after every source build.
 
@@ -343,6 +381,7 @@ def install_host_hooks():
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
         install_susfs_port()
+        install_bakasu_normalizer()
         device = install_host_hooks()
         sys.argv = ["veux_release_device.py", *sys.argv[1:]]
         return device.main()
