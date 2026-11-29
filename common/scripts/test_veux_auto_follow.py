@@ -260,6 +260,49 @@ class SusfsPortWiringTests(unittest.TestCase):
         self.assertGreater(source.index("def main"), source.index("def install_susfs_port"))
 
 
+class GitRetryTests(unittest.TestCase):
+    DROPPED = "git failed (128): error: 53427 bytes of body are still expected\nfatal: early EOF\n"
+
+    def install(self, calls, outcomes):
+        def fake(argv, cwd=None, env=None, log=None, timeout=1800):
+            calls.append(list(argv))
+            outcome = outcomes.pop(0)
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        patcher = mock.patch.object(e, "run", fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with mock.patch("time.sleep"):
+            return a.install_git_retry(attempts=4, pause=0)
+
+    def test_a_dropped_fetch_is_retried_until_it_works(self):
+        calls = []
+        run = self.install(calls, [e.Blocked(self.DROPPED), e.Blocked(self.DROPPED), "ok"])
+        with mock.patch("time.sleep"):
+            self.assertEqual(run(["git", "-C", "x", "fetch", "origin", "abc"]), "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_gives_up_after_the_last_attempt(self):
+        calls = []
+        run = self.install(calls, [e.Blocked(self.DROPPED)] * 4)
+        with mock.patch("time.sleep"), self.assertRaises(e.Blocked):
+            run(["git", "clone", "url", "dest"])
+        self.assertEqual(len(calls), 4)
+
+    def test_real_refusals_and_local_commands_are_not_retried(self):
+        calls = []
+        run = self.install(calls, [e.Blocked("git failed (128): fatal: couldn't find remote ref abc"),
+                                   e.Blocked(self.DROPPED)])
+        with mock.patch("time.sleep"):
+            with self.assertRaises(e.Blocked):
+                run(["git", "-C", "x", "fetch", "origin", "abc"])
+            with self.assertRaises(e.Blocked):
+                run(["git", "-C", "x", "checkout", "abc"])
+        self.assertEqual(len(calls), 2)
+
+
 class FailedSourcesTests(unittest.TestCase):
     def build_dir(self, root, log_text):
         work = Path(root, "work")

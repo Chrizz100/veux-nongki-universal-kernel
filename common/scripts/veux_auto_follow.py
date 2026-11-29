@@ -378,6 +378,41 @@ def install_host_hooks():
     return device
 
 
+TRANSIENT = re.compile(
+    r"early EOF|unexpected disconnect|RPC failed|invalid index-pack output|remote end hung up|"
+    r"Connection (?:reset|timed out|refused)|Operation timed out|Could not resolve host|"
+    r"The requested URL returned error: (?:429|5\d\d)|SSL_ERROR|TLS|transfer closed|GnuTLS", re.I)
+NETWORK_GIT = ("fetch", "clone", "ls-remote", "pull")
+
+
+def install_git_retry(attempts=4, pause=5.0):
+    """Retry a git network command that failed on a dropped connection, instead of blocking the update.
+
+    A nightly run that hits one flaky transfer from a code host must not report an upstream as
+    not updatable. Only fetch/clone/ls-remote/pull are retried, and only for connection-type
+    errors; a real refusal (unknown commit, bad URL, authentication) is raised on the first try.
+    """
+    import time
+    import veux_update_engine as engine
+    original = engine.run
+
+    def run(argv, cwd=None, env=None, log=None, timeout=1800):
+        words = [str(x) for x in argv]
+        network = words[:1] == ["git"] and any(w in NETWORK_GIT for w in words)
+        for attempt in range(1, attempts + 1):
+            try:
+                return original(argv, cwd=cwd, env=env, log=log, timeout=timeout)
+            except Blocked as exc:
+                if not network or attempt == attempts or not TRANSIENT.search(str(exc)):
+                    raise
+                print(f"RETRY git {next(w for w in words if w in NETWORK_GIT)}: connection dropped "
+                      f"(attempt {attempt} of {attempts})", flush=True)
+                time.sleep(pause * attempt * attempt)
+
+    engine.run = run
+    return run
+
+
 ERROR_AT = re.compile(r"^(/[^:\n]+):(\d+):\d+: (?:fatal )?error:", re.M)
 
 
@@ -434,6 +469,7 @@ def install_failure_sources(device):
 
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "worker":
+        install_git_retry()
         install_susfs_port()
         install_bakasu_normalizer()
         device = install_host_hooks()
@@ -453,6 +489,7 @@ def main():
     q.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     try:
+        install_git_retry()
         if args.command == "probe-susfs-port":
             return probe_susfs_port(args)
         resolve(args.work.resolve())
