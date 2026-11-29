@@ -1,14 +1,14 @@
 {
-  "ahead": 116,
+  "ahead": 122,
   "base": "9be0f347f38e790c846915bd5f9c24b337f85c4e",
   "changed": true,
-  "commit": "cac1e79355ef451539f5c5ba9dc2bda1c64069de",
+  "commit": "6a9851e06ef5173af3f9b4c22231817bec5bb828",
   "compatibility_errors": [],
   "component_gate": false,
   "current_commit": "8770c7e324a22895703c4916b8a16520e0b81c79",
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,
-  "local_version": 4586,
+  "local_version": 4592,
   "ref": "refs/heads/main",
   "review_reasons": [
     "ReSukiSU UAPI changed: 5 -> 6"
@@ -20,5 +20,5 @@
   "tag": "v4.2.0-rc3",
   "uapi": 6,
   "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-  "version": "35286"
+  "version": "35292"
 }
