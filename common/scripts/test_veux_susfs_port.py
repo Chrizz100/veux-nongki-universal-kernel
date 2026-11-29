@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Tests for the SUSFS port conversion helpers (synthetic trees, no network)."""
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import veux_susfs_port as port
+from veux_update_engine import Blocked
+
+
+class ConditionTests(unittest.TestCase):
+    def test_decided_and_undecided_conditions(self):
+        self.assertIs(port.evaluate("defined(CONFIG_KSU_SUSFS_SUS_PATH)"), False)
+        self.assertIs(port.evaluate("!defined(CONFIG_KSU_SUSFS)"), True)
+        self.assertIs(port.evaluate("defined(CONFIG_KSU) && defined(CONFIG_FOO)"), False)
+        self.assertIsNone(port.evaluate("defined(CONFIG_KSU) || defined(CONFIG_FOO)"))
+        self.assertIs(port.evaluate("defined(KSU_SOURCE_INLINE_HOOK) || defined(CONFIG_KSU_SUSFS_X)"), False)
+
+    def test_unbalanced_condition_blocks(self):
+        with self.assertRaises(Blocked):
+            port.evaluate("(defined(CONFIG_KSU)")
+
+
+class StripTests(unittest.TestCase):
+    def test_guarded_blocks_go_and_else_branches_stay(self):
+        text = ("a\n#ifdef CONFIG_KSU_SUSFS_X\nsus\n#else\norig\n#endif\n"
+                "#if defined(CONFIG_KSU) || defined(CONFIG_KSU_SUSFS)\nhook\n#endif\n"
+                "#ifndef CONFIG_KSU\nneg\n#endif\n"
+                "#ifdef CONFIG_FOO\nfoo\n#ifdef CONFIG_KSU\ninner\n#endif\nbar\n#endif\nz\n")
+        self.assertEqual(port.strip_text(text), "a\norig\nneg\n#ifdef CONFIG_FOO\nfoo\nbar\n#endif\nz\n")
+
+    def test_elif_chain_picks_the_first_true_branch(self):
+        text = "#ifdef CONFIG_KSU_A\na\n#elif defined(KSU_SOURCE_INLINE_HOOK)\nb\n#else\nc\n#endif\n"
+        self.assertEqual(port.strip_text(text), "c\n")
+
+    def test_mixed_condition_blocks_with_the_condition(self):
+        with self.assertRaises(Blocked) as raised:
+            port.strip_text("#if defined(CONFIG_KSU) || defined(CONFIG_FOO)\nx\n#endif\n", "fs/x.c")
+        self.assertIn("fs/x.c", str(raised.exception))
+
+    def test_unrelated_conditionals_are_kept_verbatim(self):
+        text = "#ifdef CONFIG_FOO\nx\n#else\ny\n#endif\n"
+        self.assertEqual(port.strip_text(text), text)
+
+    def test_unterminated_block_blocks(self):
+        with self.assertRaises(Blocked):
+            port.strip_text("#ifdef CONFIG_KSU\nx\n")
+
+
+class TreeTests(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.src = Path(self._tmp.name, "src")
+        self.src.mkdir()
+        subprocess.run(["git", "init", "-q", str(self.src)], check=True)
+
+    def write(self, rel, text):
+        path = self.src / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def test_strip_tree_removes_old_sources_and_reports_leftovers(self):
+        self.write("fs/a.c", "int x;\n#ifdef CONFIG_KSU_SUSFS\nsusfs_hook();\n#endif\nint y; /* susfs */\n")
+        self.write("fs/susfs.c", "old\n")
+        self.write("include/linux/susfs.h", "old\n")
+        self.write("fs/Makefile", "obj-y += a.o\nobj-$(CONFIG_KSU_SUSFS) += susfs.o\n")
+        self.write("KernelSU/kernel/x.c", "#ifdef CONFIG_KSU\nkept\n#endif\n")
+        changed, leftovers = port.strip_tree(self.src)
+        self.assertEqual((self.src / "fs/a.c").read_text(), "int x;\nint y; /* susfs */\n")
+        self.assertFalse((self.src / "fs/susfs.c").exists())
+        self.assertEqual((self.src / "fs/Makefile").read_text(), "obj-y += a.o\n")
+        self.assertIn("#ifdef CONFIG_KSU", (self.src / "KernelSU/kernel/x.c").read_text())
+        self.assertEqual(leftovers, ["fs/a.c:2: int y; /* susfs */"])
+        self.assertIn("fs/a.c", changed)
+
+    def test_port_patch_applies_and_a_context_drift_falls_back_to_fuzz(self):
+        self.write("a.c", "#include <a.h>\n#include <b.h>\n#include <c.h>\n\nint main(void)\n{\n\treturn 0;\n}\n")
+        self.write("b.c", "int one;\nint two;\nint three;\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", str(self.src), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "b"],
+                       check=True)
+        # The port was made against a.c with an extra include the vendor does not have.
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text(
+            "diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,5 +1,6 @@\n #include <a.h>\n #include <b.h>\n"
+            " #include <missing.h>\n+#include <susfs_def.h>\n \n int main(void)\n"
+            "diff --git a/b.c b/b.c\n--- a/b.c\n+++ b/b.c\n@@ -1,3 +1,4 @@\n int one;\n int two;\n+int susfs;\n int three;\n")
+        fuzzed = port.apply_port(self.src, patch, Path(self._tmp.name))
+        self.assertEqual(fuzzed, ["a.c"])
+        self.assertIn("#include <susfs_def.h>", (self.src / "a.c").read_text())
+        self.assertIn("int susfs;", (self.src / "b.c").read_text())
+
+    def test_port_patch_that_cannot_apply_blocks(self):
+        self.write("a.c", "int x;\n")
+        subprocess.run(["git", "-C", str(self.src), "add", "-A"], check=True)
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text("diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1,3 +1,4 @@\n one\n two\n+three\n four\n")
+        with self.assertRaises(Blocked):
+            port.apply_port(self.src, patch, Path(self._tmp.name))
+
+    def test_hook_script_runs_in_the_tree_and_is_removed_afterwards(self):
+        script = Path(self._tmp.name, "hooks.sh")
+        script.write_text('#!/bin/bash\necho "[+] fs/exec.c Patched!"\necho hooked > hooked.txt\n')
+        self.assertEqual(port.run_hook_script(self.src, script), ["[+] fs/exec.c Patched!"])
+        self.assertTrue((self.src / "hooked.txt").is_file())
+        self.assertFalse((self.src / ".veux-susfs-inline-hooks.sh").exists())
+
+    def test_hook_script_failure_report_blocks(self):
+        script = Path(self._tmp.name, "hooks.sh")
+        script.write_text('#!/bin/bash\necho "[-] fs/open.c patch failed for unknown reasons"\n')
+        with self.assertRaises(Blocked):
+            port.run_hook_script(self.src, script)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

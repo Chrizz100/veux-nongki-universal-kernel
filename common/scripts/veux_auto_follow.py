@@ -201,6 +201,41 @@ def resolve(work):
     return result
 
 
+def probe_susfs_port(args):
+    """Dry run of the SUSFS-port conversion on one lineage's materialized source (diagnostic only)."""
+    import hashlib
+    import veux_source_transport as transport
+    import veux_susfs_port as port
+    import veux_update_engine as engine
+    work = args.work.resolve()
+    require(work.name == args.kernel and not work.exists(), "probe needs a new work directory named after the lineage")
+    work.mkdir(parents=True)
+    state = transport.materialize(args.kernel, work)
+    src = Path(state["source"])
+    vendor, mirrors = engine.topology(src)
+    patch = args.port_repo / "Patches/Patch/susfs_patch_to_5.4.patch"
+    script = args.port_repo / "Patches/susfs_inline_hook_patches.sh"
+    skip = [str(p.relative_to(src)) for p in (vendor, *mirrors, src / "drivers/kernelsu")]
+    report = port.probe(src, vendor / "kernel", args.bakasu / "kernel", patch, script, work / "probe", skip, mirrors)
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+    report.update(kernel=args.kernel, layout={"vendor": str(vendor.relative_to(src)), "mirrors": len(mirrors)},
+                  port={"commit": git(args.port_repo, "rev-parse", "HEAD"), "patch_sha256": sha(patch),
+                        "script_sha256": sha(script)},
+                  bakasu={"commit": git(args.bakasu, "rev-parse", "HEAD")})
+    args.report.write_text(json.dumps(report, indent=2) + "\n")
+    lines = [f"### SUSFS port probe {args.kernel}: {report['status']}", "", "| Step | Result | Detail |", "|---|---|---|"]
+    for name, row in report["steps"].items():
+        detail = {k: v for k, v in row.items() if k != "status" and v not in ([], {}, "")}
+        lines.append(f"| {name} | {row['status']} | `{json.dumps(detail)[:300]}` |")
+    text = "\n".join(lines) + "\n"
+    print(text)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a") as handle:
+            handle.write(text)
+    return 0 if report["status"] == "PASS" else 1
+
+
 def install_host_hooks():
     """Make the regular device worker repair BakaSU host hooks after every source build.
 
@@ -250,8 +285,16 @@ def main():
     p = sub.add_parser("resolve")
     p.add_argument("--work", type=Path, required=True)
     sub.add_parser("worker", help="veux_release_device.py worker plus automatic BakaSU host hooks")
+    q = sub.add_parser("probe-susfs-port")
+    q.add_argument("--kernel", required=True)
+    q.add_argument("--work", type=Path, required=True)
+    q.add_argument("--bakasu", type=Path, required=True)
+    q.add_argument("--port-repo", type=Path, required=True)
+    q.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.command == "probe-susfs-port":
+            return probe_susfs_port(args)
         resolve(args.work.resolve())
     except (Blocked, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
         print(f"BLOCKED: {exc}", file=sys.stderr, flush=True)

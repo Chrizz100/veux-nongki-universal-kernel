@@ -1,0 +1,348 @@
+#!/usr/bin/env python3
+"""Rebuild the KernelSU/SUSFS host side of a Linux 5.4 tree from the third-party port recipe.
+
+Why: the SUSFS host hooks of the historical lineage trees are a different dialect from the
+public Linux 5.4 backport (JackA1ltman/NonGKI_Kernel_Build_2nd, also cyberc3dr/nGKI_Kernel_Build),
+so an old-to-new delta of that port cannot be applied to them. Once the host files carry the
+port's own dialect, every later port revision is a port-to-port update.
+
+Recipe, in the order the port authors use it:
+  1. strip   - drop everything the old integration added: blocks guarded by CONFIG_KSU*
+               (the original code in their #else branch stays), the susfs sources and the
+               susfs object line. Anything KSU/SUSFS-looking that is left over blocks.
+  2. port    - apply susfs_patch_to_5.4.patch; a file whose context differs from the vendor
+               (for example missing #include lines) falls back to a fuzzed patch(1) run that
+               is accepted only if every added line is present afterwards.
+  3. hooks   - run the authors' susfs_inline_hook_patches.sh (sed/grep only; reviewed).
+The caller then lets the BakaSU hook contract (veux_bakasu_host_hooks) decide.
+"""
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from veux_update_engine import Blocked, require
+
+KSU_SYMBOL = re.compile(r"\b(?:CONFIG_KSU(?:_[A-Z0-9_]+)?|KSU_[A-Z0-9_]+)\b")
+DIRECTIVE = re.compile(r"^\s*#\s*(ifdef|ifndef|if|elif|else|endif)\b(.*)$")
+COMMENT = re.compile(r"/\*.*?\*/|//.*$")
+TOKEN = re.compile(r"defined\s*\(\s*(\w+)\s*\)|defined\s+(\w+)|!|&&|\|\||\(|\)|\w+")
+LEFTOVER = re.compile(r"susfs|SUSFS|\bksu_|\bKSU\b|CONFIG_KSU")
+# Source files of the old integration that the port recreates, and lines it adds again.
+OLD_SOURCES = ("fs/susfs.c", "include/linux/susfs.h", "include/linux/susfs_def.h")
+OLD_LINES = {"fs/Makefile": re.compile(r"susfs", re.I)}
+SKIP_DIRS = {".git", "drivers/kernelsu", "KernelSU"}
+
+
+# ---- three-valued evaluation of preprocessor conditions -------------------------------------
+def evaluate(condition):
+    """True/False when the condition is decided by 'no CONFIG_KSU* is defined', else None."""
+    tokens = [m.group(0) if not (m.group(1) or m.group(2)) else ("D", m.group(1) or m.group(2))
+              for m in TOKEN.finditer(COMMENT.sub("", condition))]
+    position = [0]
+
+    def peek():
+        return tokens[position[0]] if position[0] < len(tokens) else None
+
+    def take():
+        require(position[0] < len(tokens), f"incomplete preprocessor condition: {condition.strip()}")
+        position[0] += 1
+        return tokens[position[0] - 1]
+
+    def name(value):
+        return False if KSU_SYMBOL.fullmatch(value) else None
+
+    def atom():
+        token = take()
+        if token == "!":
+            inner = atom()
+            return None if inner is None else not inner
+        if token == "(":
+            inner = disjunction()
+            require(take() == ")", "unbalanced preprocessor condition")
+            return inner
+        if isinstance(token, tuple):
+            return name(token[1])
+        if token.isdigit():
+            return int(token) != 0
+        return name(token)
+
+    def conjunction():
+        value = atom()
+        while peek() == "&&":
+            take()
+            other = atom()
+            value = False if value is False or other is False else (None if None in (value, other) else True)
+        return value
+
+    def disjunction():
+        value = conjunction()
+        while peek() == "||":
+            take()
+            other = conjunction()
+            value = True if value is True or other is True else (None if None in (value, other) else False)
+        return value
+
+    result = disjunction()
+    require(peek() is None, f"unparsed preprocessor condition: {condition.strip()}")
+    return result
+
+
+def parse(lines):
+    """Lines to a tree: ('line', text) and ('if', branches, endif_line).
+
+    A branch is (directive, condition, body, original_line).
+    """
+    root, stack = [], []
+    body = root
+    for number, line in enumerate(lines, 1):
+        m = DIRECTIVE.match(line)
+        kind = m.group(1) if m else None
+        if kind in ("if", "ifdef", "ifndef"):
+            node = ["if", [], "#endif\n"]
+            body.append(node)
+            stack.append((node, body))
+            branch = (kind, m.group(2), [], line)
+            node[1].append(branch)
+            body = branch[2]
+        elif kind in ("elif", "else"):
+            require(stack, f"line {number}: #{kind} without #if")
+            branch = (kind, m.group(2), [], line)
+            stack[-1][0][1].append(branch)
+            body = branch[2]
+        elif kind == "endif":
+            require(stack, f"line {number}: #endif without #if")
+            node, body = stack.pop()
+            node[2] = line
+        else:
+            body.append(("line", line))
+    require(not stack, "unterminated #if block")
+    return root
+
+
+def truth(directive, condition):
+    if directive == "else":
+        return True
+    if directive == "ifdef":
+        return evaluate(f"defined({condition.strip()})")
+    if directive == "ifndef":
+        inner = evaluate(f"defined({condition.strip()})")
+        return None if inner is None else not inner
+    return evaluate(condition)
+
+
+def mentions_ksu(condition):
+    return bool(KSU_SYMBOL.search(COMMENT.sub("", condition)))
+
+
+def render(nodes, out, name):
+    for node in nodes:
+        if node[0] == "line":
+            out.append(node[1])
+            continue
+        branches = node[1]
+        if not any(mentions_ksu(c) for d, c, _, _ in branches if d != "else"):
+            for _, _, body, original in branches:
+                out.append(original)
+                render(body, out, name)
+            out.append(node[2])
+            continue
+        for directive, condition, body, _ in branches:
+            value = truth(directive, condition)
+            if value is None:
+                raise Blocked(f"{name}: cannot decide '#{directive}{condition.rstrip()}' without CONFIG_KSU*")
+            if value:
+                render(body, out, name)
+                break
+
+
+def strip_text(text, name="<text>"):
+    """Remove every CONFIG_KSU*-guarded block, keeping the code of the matching #else branch."""
+    out = []
+    render(parse(text.splitlines(keepends=True)), out, name)
+    return "".join(out)
+
+
+# ---- tree level ----------------------------------------------------------------------------
+def host_sources(src, skip):
+    """C sources outside the KernelSU directories (the BakaSU copy is replaced, never stripped)."""
+    src = Path(src)
+    skipped = [Path(src, s) for s in skip]
+    for path in sorted(src.rglob("*")):
+        if path.suffix not in (".c", ".h", ".S") or not path.is_file() or path.is_symlink():
+            continue
+        if any(s == path or s in path.parents for s in skipped) or ".git" in path.parts:
+            continue
+        yield path
+
+
+def strip_tree(src, skip=()):
+    """Step 1. Returns (stripped files, leftovers). Leftovers are KSU/SUSFS-looking lines still present."""
+    src = Path(src)
+    skip = tuple(SKIP_DIRS) + tuple(skip)
+    changed = []
+    for path in host_sources(src, skip):
+        text = path.read_text(errors="surrogateescape")
+        if "KSU" not in text:
+            continue
+        stripped = strip_text(text, str(path.relative_to(src)))
+        if stripped != text:
+            path.write_text(stripped, errors="surrogateescape")
+            changed.append(str(path.relative_to(src)))
+    for rel in OLD_SOURCES:
+        if Path(src, rel).exists():
+            Path(src, rel).unlink()
+            changed.append(rel + " (removed)")
+    for rel, pattern in OLD_LINES.items():
+        path = Path(src, rel)
+        if path.is_file():
+            kept = [l for l in path.read_text().splitlines(keepends=True) if not pattern.search(l)]
+            if len(kept) != len(path.read_text().splitlines(keepends=True)):
+                path.write_text("".join(kept))
+                changed.append(rel)
+    leftovers = []
+    for path in host_sources(src, skip):
+        for number, line in enumerate(path.read_text(errors="replace").splitlines(), 1):
+            if LEFTOVER.search(line):
+                leftovers.append(f"{path.relative_to(src)}:{number}: {line.strip()[:100]}")
+    return changed, leftovers
+
+
+def added_lines(section):
+    return [l[1:] for l in section.splitlines() if l.startswith("+") and not l.startswith("+++") and l[1:].strip()]
+
+
+def split_patch(text):
+    """{path: section text} of a git-style patch."""
+    sections, current, lines = {}, None, []
+    for line in text.splitlines(keepends=True):
+        if line.startswith("diff --git "):
+            if current:
+                sections[current] = "".join(lines)
+            current, lines = line.split()[3][2:], []
+        if current:
+            lines.append(line)
+    if current:
+        sections[current] = "".join(lines)
+    return sections
+
+
+def apply_port(src, patch, work):
+    """Step 2. Whole-patch git apply; files whose vendor context differs fall back to fuzz with proof."""
+    src, patch, work = Path(src), Path(patch), Path(work)
+    check = subprocess.run(["git", "apply", "--check", "--whitespace=nowarn", str(patch)], cwd=src,
+                           capture_output=True, text=True)
+    failed = sorted(set(re.findall(r"^error: (.+?): patch does not apply$", check.stderr, re.M)))
+    other = [l for l in check.stderr.splitlines() if l.startswith("error:") and "patch does not apply" not in l
+             and "patch failed" not in l]
+    require(not other, "port patch conflicts with the tree: " + "; ".join(other[:5]))
+    require(check.returncode == 0 or failed, "port patch cannot be checked: " + check.stderr[:300])
+    exclude = [f"--exclude={name}" for name in failed]
+    run = subprocess.run(["git", "apply", "--whitespace=nowarn", *exclude, str(patch)], cwd=src,
+                         capture_output=True, text=True)
+    require(run.returncode == 0, "port patch apply failed: " + run.stderr[:300])
+    sections = split_patch(patch.read_text())
+    fuzzed = []
+    for name in failed:
+        require(name in sections, f"unknown failing file: {name}")
+        piece = work / (name.replace("/", "_") + ".patch")
+        piece.write_text(sections[name])
+        done = subprocess.run(["patch", "-p1", "-F3", "-N", "--no-backup-if-mismatch", "-i", str(piece)], cwd=src,
+                              capture_output=True, text=True)
+        require(done.returncode == 0, f"{name}: fuzzed port apply failed: {done.stdout[-300:]}")
+        text = Path(src, name).read_text()
+        have = {}
+        for line in text.splitlines():
+            have[line] = have.get(line, 0) + 1
+        need = {}
+        for line in added_lines(sections[name]):
+            need[line] = need.get(line, 0) + 1
+        missing = [l for l, n in need.items() if have.get(l, 0) < n]
+        require(not missing, f"{name}: fuzzed port apply lost added lines: {missing[:3]}")
+        fuzzed.append(name)
+    for path in src.rglob("*"):
+        require(path.suffix not in (".rej", ".orig") or ".git" in path.parts, f"unresolved patch output: {path}")
+    return fuzzed
+
+
+def run_hook_script(src, script):
+    """Step 3. The authors' sed/grep script; every file it reports must say 'Patched!' or 'Skipped'."""
+    src, script = Path(src), Path(script)
+    local = src / ".veux-susfs-inline-hooks.sh"
+    shutil.copy2(script, local)
+    try:
+        done = subprocess.run(["bash", local.name, "./"], cwd=src, capture_output=True, text=True, timeout=600)
+    finally:
+        local.unlink(missing_ok=True)
+    out = done.stdout + done.stderr
+    require(done.returncode == 0, "inline hook script failed: " + out[-300:])
+    failed = [l for l in out.splitlines() if "patch failed" in l]
+    require(not failed, "inline hook script reported: " + "; ".join(failed[:3]))
+    return [l.strip() for l in out.splitlines() if "Patched!" in l]
+
+
+# ---- diagnostic dry run ---------------------------------------------------------------------
+def port_conflicts(src, patch):
+    """Files of the port that do not apply as they are (git apply --check), for reports."""
+    check = subprocess.run(["git", "apply", "--check", "--whitespace=nowarn", str(patch)], cwd=src,
+                           capture_output=True, text=True)
+    return sorted(set(re.findall(r"^error: (.+?): patch does not apply$", check.stderr, re.M))), \
+        [l for l in check.stderr.splitlines() if l.startswith("error:") and "patch does not apply" not in l
+         and "patch failed" not in l][:8]
+
+
+def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirrors=()):
+    """Run the whole conversion on a scratch tree and report each step; never raises.
+
+    The BakaSU kernel directory is copied over the tree's KernelSU build directory first, as the
+    updater does, so the authors' script and BakaSU's hook contract see the version being built.
+    """
+    from veux_bakasu_host_hooks import adapt_and_verify, check_hooks
+    src, work = Path(src), Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    report = {"steps": {}}
+
+    def step(name, function):
+        try:
+            detail = function() or {}
+            status = detail.pop("status", "PASS")
+            report["steps"][name] = {"status": status, **detail}
+        except Exception as exc:  # diagnostic: every failure is a finding
+            report["steps"][name] = {"status": "FAIL", "reason": f"{type(exc).__name__}: {exc}"[:600]}
+
+    def bring_bakasu():
+        for target in (vendor_kernel, *mirrors):
+            shutil.rmtree(target)
+            shutil.copytree(bakasu_kernel, target, symlinks=True)
+        return {"files": sum(1 for p in Path(vendor_kernel).rglob("*") if p.is_file())}
+
+    def strip():
+        changed, leftovers = strip_tree(src, skip)
+        return {"status": "WARN" if leftovers else "PASS", "changed": len(changed), "leftovers": leftovers[:40]}
+
+    def dry_run():
+        files, other = port_conflicts(src, port)
+        return {"status": "WARN" if files or other else "PASS", "conflicts": files, "other": other}
+
+    def port_apply():
+        return {"fuzzed": apply_port(src, port, work)}
+
+    def hooks():
+        return {"patched": run_hook_script(src, script)}
+
+    def contract():
+        before = check_hooks(src, vendor_kernel)
+        actions = adapt_and_verify(src, vendor_kernel)
+        return {"problems_before_adapters": before, "adapters": actions}
+
+    order = (("bakasu", bring_bakasu), ("strip", strip), ("port-dry-run", dry_run),
+             ("port", port_apply), ("inline-hooks", hooks), ("hook-contract", contract))
+    for index, (name, function) in enumerate(order):
+        step(name, function)
+        if report["steps"][name]["status"] == "FAIL" and name in ("bakasu", "strip", "port", "inline-hooks"):
+            for later, _ in order[index + 1:]:
+                if later != "port-dry-run" or name != "port":
+                    report["steps"].setdefault(later, {"status": "SKIPPED", "reason": f"{name} failed"})
+            break
+    report["status"] = "FAIL" if any(s["status"] == "FAIL" for s in report["steps"].values()) else "PASS"
+    return report
