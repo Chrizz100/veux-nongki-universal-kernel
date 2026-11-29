@@ -21,6 +21,14 @@ jobs:
         fetch-depth: 1
         persist-credentials: false
         ref: ${{ github.sha }}
+    - name: Require the main branch
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+          echo "::error::The updater promotes validated sources to main and must be started on branch main (started on ${GITHUB_REF#refs/heads/})."
+          exit 1
+        fi
     - name: Use exact main snapshot
       shell: bash
       run: |
@@ -42,11 +50,12 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_release.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_device_fixes.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_source_transport.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_update_engine.py resolve --work "$RUNNER_TEMP/veux-targets"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
     - name: Build and validate 5.4.274
       id: kernel_5_4_274
       shell: bash
@@ -157,4 +166,3 @@ jobs:
         path: ${{ runner.temp }}/veux-builds/diagnostics/
         if-no-files-found: warn
         retention-days: 7
-    if: ${{ github.ref == 'refs/heads/main' }}

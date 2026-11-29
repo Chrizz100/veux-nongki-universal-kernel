@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Current-component resolver with reviewed ReSukiSU UAPI 5 support.
+"""Current-component resolver with reviewed ReSukiSU/BakaSU UAPI support.
 
 Retains the legacy resolver's commit, ancestry, version and layout checks.
 UAPI 5 additionally authenticates and host-tests the new services event.
-The frozen legacy engine and V4 workflow remain unchanged.
+UAPI 6 and later are accepted automatically when the uapi/ headers only ADD
+to the integrated base (comments and the version constant aside) and the
+services event handler still passes the same host-side protocol test.
 """
 import argparse
 import hashlib
@@ -75,18 +77,66 @@ int main(void) {
         print(run([root / 'test']), flush=True)
 
 
-def checked_uapi(donor):
+def code_lines(text):
+    """Normalized code lines: comments, blank lines and spacing differences removed."""
+    text = re.sub(r'/\*.*?\*/', '', text, flags=re.S)
+    text = re.sub(r'//[^\n]*', '', text)
+    return [' '.join(line.split()) for line in text.splitlines() if line.strip()]
+
+
+def removed_lines(old_text, new_text):
+    """Code lines of old_text that are no longer present, in order, in new_text.
+
+    The UAPI version constant is excluded: raising it is the declared change.
+    """
+    keep = lambda lines: [x for x in lines if 'KERNEL_SU_UAPI_VERSION' not in x]
+    old, new = keep(code_lines(old_text)), keep(code_lines(new_text))
+    missing, pos = [], 0
+    for line in old:
+        try:
+            pos = new.index(line, pos) + 1
+        except ValueError:
+            missing.append(line)
+    return missing
+
+
+def additive_only(donor, base):
+    """Require the donor's uapi/ headers to be a pure extension of commit `base`."""
+    names = git(donor, 'ls-tree', '-r', '--name-only', base, '--', 'uapi').splitlines()
+    require(names, 'integrated base commit has no uapi/ headers to compare')
+    problems = []
+    for name in names:
+        path = donor / name
+        if not path.is_file():
+            problems.append(f'{name}: removed')
+            continue
+        old = subprocess.check_output(['git', '-C', str(donor), 'show', f'{base}:{name}'], text=True)
+        gone = removed_lines(old, path.read_text())
+        if gone:
+            problems.append(f'{name}: changed or removed: ' + ' | '.join(gone[:3]))
+    require(not problems, 'UAPI is not a pure extension of the integrated base: ' + '; '.join(problems))
+
+
+def checked_uapi(donor, base=None):
     header = (donor / 'uapi/supercall.h').read_text()
     versions = re.findall(r'^static const __u32 KERNEL_SU_UAPI_VERSION = ([0-9]+);$', header, re.M)
     require(len(versions) == 1, 'ambiguous ReSukiSU UAPI')
     version = int(versions[0])
-    require(version in (4, 5), 'unreviewed ReSukiSU UAPI: ' + str(version))
+    require(version >= 4, 'unsupported ReSukiSU UAPI: ' + str(version))
     if version == 5:
         require(digest(donor / 'uapi/supercall.h') == UAPI5_HEADER,
                 'UAPI 5 header differs from reviewed upstream 8770c7e3')
         function = event_function((donor / 'kernel/supercall/dispatch.c').read_text())
         require(hashlib.sha256(function.encode()).hexdigest() == UAPI5_EVENT,
                 'UAPI 5 event behavior differs from reviewed upstream 8770c7e3')
+        event_host_test(function)
+    elif version >= 6:
+        require(base is not None, f'UAPI {version} needs the integrated base commit for the extension check')
+        additive_only(donor, base)
+        try:
+            function = event_function((donor / 'kernel/supercall/dispatch.c').read_text())
+        except (ValueError, OSError) as exc:
+            raise Blocked(f'UAPI {version}: services event handler not found: {exc}') from exc
         event_host_test(function)
     return version
 
@@ -122,7 +172,7 @@ def resolve(work):
             kbuild = (donor / "kernel/Kbuild").read_text()
             require("expr 30000 + $(KSU_LOCAL_VERSION) + 700" in kbuild, "ReSukiSU version formula changed")
             entry.update(version=str(30700 + count), local_version=count,
-                         tag=git(donor, "describe", "--tags", "--abbrev=0", target), uapi=checked_uapi(donor))
+                         tag=git(donor, "describe", "--tags", "--abbrev=0", target), uapi=checked_uapi(donor, base))
         elif component == "susfs":
             match = re.search(r'#define SUSFS_VERSION "v?([^\"]+)"', (donor / "kernel_patches/include/linux/susfs.h").read_text())
             require(match, "SUSFS version missing")
