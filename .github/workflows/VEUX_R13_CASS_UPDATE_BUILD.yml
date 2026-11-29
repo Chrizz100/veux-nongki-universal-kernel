@@ -244,6 +244,88 @@ jobs:
           PY
           git -C "$SRC" diff -- security/selinux/hooks.c
 
+      - name: sus_path-Oeffnen-Absturz in fs/namei.c beheben
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/namei-sus-path.log") 2>&1
+          grep -q 'clean_gen1_open_last_lookups' "$SRC/fs/namei.c"
+          python3 -I - "$SRC" <<'PY'
+          """Behebt einen NULL-Pointer-Absturz im R13-Kernel beim Oeffnen eines sus_path.
+
+          clean_gen1_open_last_lookups() in fs/namei.c behandelt den Rueckgabewert
+          LOOKUP_FAST_SUS_PATH_REDIRECT (==2) von lookup_fast() nicht. lookup_fast gibt
+          diesen Wert zurueck, wenn eine Nicht-Root-App die letzte Pfadkomponente eines
+          versteckten sus_path oeffnet, und fuellt dabei weder path noch inode. Die
+          Funktion behandelt 2 als Erfolg (error > 0) und springt mit uninitialisiertem
+          path nach finish_lookup, wo step_into() NULL dereferenziert -> Kernel-Panic,
+          sobald eine App (z. B. ein Root-Detektor) einen versteckten Pfad oeffnet.
+
+          walk_component() behandelt denselben Wert bereits korrekt. Dieser Patch
+          spiegelt diese Behandlung in den Oeffnen-Pfad: eine Slow-Lookup des Fake-qstr,
+          sodass der versteckte Eintrag als negatives Dentry (-ENOENT) aufgeloest wird.
+          """
+          import sys
+          from pathlib import Path
+
+          p = Path(sys.argv[1]) / "fs/namei.c"
+          s = p.read_text()
+
+          if "LOOKUP_FAST_SUS_PATH_REDIRECT" not in s:
+              raise SystemExit("namei.c hat keinen SUS_PATH-Code - unerwartete Quelle")
+
+          marker = "goto finish_lookup;\n\t\t\tinode = d_backing_inode(path.dentry);"  # dummy, nicht genutzt
+          alt = (
+              "\t\terror = lookup_fast(nd, &path, &inode, &seq);\n"
+              "\t\tif (likely(error > 0))\n"
+              "\t\t\tgoto finish_lookup;\n\n"
+              "\t\tif (error < 0)\n"
+              "\t\t\treturn error;\n\n"
+              "\t\tBUG_ON(nd->inode != dir->d_inode);\n"
+              "\t\tBUG_ON(nd->flags & LOOKUP_RCU);\n"
+          )
+          neu = (
+              "\t\terror = lookup_fast(nd, &path, &inode, &seq);\n"
+              "#ifdef CONFIG_KSU_SUSFS_SUS_PATH\n"
+              "\t\tif (unlikely(error == LOOKUP_FAST_SUS_PATH_REDIRECT)) {\n"
+              "\t\t\t/* lookup_fast() versteckte einen sus_path und fuellte\n"
+              "\t\t\t * path/inode NICHT. Eine Slow-Lookup des Fake-qstr wie in\n"
+              "\t\t\t * walk_component(), damit der Eintrag als negatives Dentry\n"
+              "\t\t\t * (-ENOENT) aufgeloest wird statt in step_into() einen\n"
+              "\t\t\t * uninitialisierten path zu dereferenzieren. */\n"
+              "\t\t\tpath.dentry = lookup_slow(&susfs_fake_qstr_name,\n"
+              "\t\t\t\t\t\t  nd->path.dentry, nd->flags);\n"
+              "\t\t\tif (IS_ERR(path.dentry))\n"
+              "\t\t\t\treturn PTR_ERR(path.dentry);\n"
+              "\t\t\tpath.mnt = nd->path.mnt;\n"
+              "\t\t\terror = follow_managed(&path, nd);\n"
+              "\t\t\tif (unlikely(error < 0))\n"
+              "\t\t\t\treturn error;\n"
+              "\t\t\tif (unlikely(d_is_negative(path.dentry))) {\n"
+              "\t\t\t\tpath_to_nameidata(&path, nd);\n"
+              "\t\t\t\treturn -ENOENT;\n"
+              "\t\t\t}\n"
+              "\t\t\tseq = 0;\n"
+              "\t\t\tinode = d_backing_inode(path.dentry);\n"
+              "\t\t\tgoto finish_lookup;\n"
+              "\t\t}\n"
+              "#endif\n"
+              "\t\tif (likely(error > 0))\n"
+              "\t\t\tgoto finish_lookup;\n\n"
+              "\t\tif (error < 0)\n"
+              "\t\t\treturn error;\n\n"
+              "\t\tBUG_ON(nd->inode != dir->d_inode);\n"
+              "\t\tBUG_ON(nd->flags & LOOKUP_RCU);\n"
+          )
+          if "LOOKUP_FAST_SUS_PATH_REDIRECT) {\n\t\t\t/* lookup_fast() versteckte" in s:
+              print("fs/namei.c ist bereits gepatcht")
+              raise SystemExit(0)
+          if s.count(alt) != 1:
+              raise SystemExit("clean_gen1_open_last_lookups hat nicht die erwartete Form")
+          p.write_text(s.replace(alt, neu))
+          print("fs/namei.c: sus_path-Oeffnen-Absturz behoben")
+          PY
+          git -C "$SRC" diff --stat -- fs/namei.c
+
       - name: Hooks wie inline_hook_check.mk von BakaSU vorab prüfen
         run: |
           set -uo pipefail
