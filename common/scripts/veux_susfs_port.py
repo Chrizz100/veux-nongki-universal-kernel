@@ -426,6 +426,10 @@ def describe_rejects(src, name, output):
         anchors = [l[1:] for l in lines if l[:1] in (" ", "-") and l[1:].strip()][:3]
         where = {a.strip()[:60]: [i + 1 for i, l in enumerate(tree) if l.strip() == a.strip()][:4] for a in anchors}
         parts.append(head + " | " + " / ".join(l[:110] for l in lines[:14]) + " | anchors in tree: " + json.dumps(where))
+        first = next((v[0] for v in where.values() if v), None)
+        if first:
+            window = tree[max(first - 3, 0):first + 24]
+            parts.append("tree from line %d: " % max(first - 2, 1) + " / ".join(l[:110] for l in window))
     return " ## ".join(parts)
 
 
