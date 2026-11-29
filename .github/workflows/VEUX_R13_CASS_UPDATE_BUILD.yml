@@ -21,6 +21,11 @@ jobs:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
       BAKASU_REV: 99ff0a27ca5477180da6d70e7387b91b0a9aa5b7
       NOMOUNT_REV: 87b05967532a039f5d3bea660eadcabed43d3e71
+      R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
+      R13_MAIN_SHA256: 15770d93410c01ed9ad149ffc82b93d54a3ea73e6c53a274bd767b249cc975c1
+      REF_BOOT_NAME: VEUX-5.4.274-ReSukiSU-35157-UAPI4-SUSFS-2.3.0.BOOT.img
+      REF_BOOT_SHA256: 3836c55cbf28e17d4e7156eaf6a9a1ca2b885a6fbbb621263e8ecb27115eed31
+      STOCK_RAMDISK_SHA256: 0bc8b54373b5501818e8b252517419786db207771047b6def7ec9bc89beb607a
       GIT_TERMINAL_PROMPT: '0'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
@@ -173,6 +178,72 @@ jobs:
           PY
           git -C "$SRC" diff -- fs/stat.c
 
+      - name: Veralteten ksu_handle_post_execve-Aufruf aus fs/exec.c entfernen
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/post-execve.log") 2>&1
+          grep -q 'KSU_COMPAT_NO_POST_EXECVE_HOOK' "$SRC/KernelSU/kernel/tools/kernel_compat.mk"
+          grep -q 'ksu_handle_bprm_committed_creds' "$SRC/KernelSU/kernel/hook/lsm_hooks.c"
+          python3 -I - "$SRC" <<'PY'
+          """Entfernt den veralteten Aufruf ksu_handle_post_execve() aus fs/exec.c.
+
+          BakaSU 35289 definiert ksu_handle_post_execve nicht mehr (nur noch eine
+          Deklaration in feature/sucompat.h), der Link von vmlinux würde scheitern.
+          Ohne den Aufruf erkennt BakaSU in tools/kernel_compat.mk das Fehlen des
+          Hooks, setzt KSU_COMPAT_NO_POST_EXECVE_HOOK und ruft
+          ksu_handle_post_execve_common() über den LSM-Hook bprm_committed_creds auf,
+          also an derselben Stelle direkt nach security_bprm_committed_creds().
+          """
+          import sys
+          from pathlib import Path
+
+          exec_c = Path(sys.argv[1]) / "fs/exec.c"
+          text = exec_c.read_text()
+          alt = (
+              "\tsecurity_bprm_committed_creds(bprm);\n"
+              "#ifdef CONFIG_KSU_SUSFS\n"
+              "\tksu_handle_post_execve(NULL, NULL, NULL, NULL, NULL, NULL);\n"
+              "#endif\n"
+          )
+          neu = "\tsecurity_bprm_committed_creds(bprm);\n"
+          if text.count(alt) != 1:
+              raise SystemExit("veralteter ksu_handle_post_execve-Aufruf in install_exec_creds nicht wie erwartet gefunden")
+          text = text.replace(alt, neu)
+          if "ksu_handle_post_execve" in text:
+              raise SystemExit("fs/exec.c enthält danach noch ksu_handle_post_execve")
+          exec_c.write_text(text)
+          print("veralteten ksu_handle_post_execve-Aufruf aus install_exec_creds entfernt")
+          PY
+          git -C "$SRC" diff -- fs/exec.c
+
+      - name: inode_doinit_with_dentry für BakaSU selinux_hide sichtbar machen
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/selinux-export.log") 2>&1
+          grep -q 'extern int inode_doinit_with_dentry' "$SRC/KernelSU/kernel/feature/selinux_hide/selinux_hide_auto.c"
+          python3 -I - "$SRC" <<'PY'
+          """Macht inode_doinit_with_dentry in security/selinux/hooks.c nicht-statisch.
+
+          BakaSU 35289 (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
+          CONFIG_KALLSYMS_ALL direkt auf. In Linux 5.4 ist sie static, der Link von vmlinux
+          scheitert dann mit "undefined symbol: inode_doinit_with_dentry". Die Prüfung in
+          BakaSU tools/static_export_check.mk greift nur bei Kerneln ohne selinux_state und
+          erkennt den Fall deshalb nicht. Kein EXPORT_SYMBOL: die Modulschnittstelle bleibt gleich.
+          """
+          import sys
+          from pathlib import Path
+
+          hooks = Path(sys.argv[1]) / "security/selinux/hooks.c"
+          text = hooks.read_text()
+          alt = "static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)"
+          neu = "int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)"
+          if text.count(alt) != 2:
+              raise SystemExit(f"erwartet 2 static-Stellen von inode_doinit_with_dentry, gefunden {text.count(alt)}")
+          hooks.write_text(text.replace(alt, neu))
+          print("inode_doinit_with_dentry ist in security/selinux/hooks.c nicht mehr static")
+          PY
+          git -C "$SRC" diff -- security/selinux/hooks.c
+
       - name: Hooks wie inline_hook_check.mk von BakaSU vorab prüfen
         run: |
           set -uo pipefail
@@ -193,6 +264,8 @@ jobs:
           veraltet ksu_init_rc_hook fs/stat.c
           noetig ksu_handle_setresuid kernel/sys.c
           noetig ksu_handle_execveat fs/exec.c
+          veraltet ksu_handle_post_execve fs/exec.c
+          veraltet 'static int inode_doinit_with_dentry' security/selinux/hooks.c
           noetig ksu_handle_faccessat fs/open.c
           noetig ksu_handle_sys_read fs/read_write.c
           noetig ksu_handle_stat fs/stat.c
@@ -278,6 +351,9 @@ jobs:
               print(f"Kernel-Image enthält {marker.decode()}")
           if "-- BakaSU version code: 35289" not in log:
               raise SystemExit("BakaSU-Buildcode 35289 fehlt im Compilerprotokoll")
+          if "-- BakaSU/compat: ksu_handle_post_execve hook not found" not in log:
+              raise SystemExit("BakaSU nutzt nicht den LSM-Ersatzweg für post_execve")
+          print("BakaSU nutzt bprm_committed_creds statt ksu_handle_post_execve.")
           if b"nomount.version=23 (796)" not in metadata:
               raise SystemExit("NoMount 23 (796) fehlt in den Modulmetadaten")
           print("Kbuild meldet BakaSU 35289 und NoMount 23 (796).")
@@ -297,6 +373,401 @@ jobs:
           path: ${{ runner.temp }}/veux-r13/artefakt/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Originale R13-Boot-Werkzeuge laden (festgenagelt)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ env.R13_MAIN_REV }}
+          path: r13-werkzeuge
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /VEUX_R13_CASS_MAIN.zip
+
+      - name: boot.img mit originalem R13-Repacker erstellen
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/boot-repack.log") 2>&1
+          boot="$WORK/boot"
+          mkdir -p "$boot/eingabe" "$boot/werkzeuge" "$boot/ausgabe"
+          echo "BOOT=$boot" >> "$GITHUB_ENV"
+          echo "$R13_MAIN_SHA256  r13-werkzeuge/VEUX_R13_CASS_MAIN.zip" | sha256sum -c -
+          unzip -q r13-werkzeuge/VEUX_R13_CASS_MAIN.zip 'r12/*' -d "$boot/werkzeuge"
+          sha256sum -c <<SUMS
+          68228ef26d83c711e5499f475ec5481bdbc17b6994d062610aa9cacc92e446e9  $boot/werkzeuge/r12/assets/r12_boot_repack.sh
+          d7440e2cd89899426e809554bf793baef9804ccbe5a52ce34a8b6242725d3c77  $boot/werkzeuge/r12/ak3/tools/r12-magiskboot
+          SUMS
+          sudo apt-get install -y -q --no-install-recommends qemu-user-static binfmt-support
+          sudo systemctl restart systemd-binfmt || true
+          magiskboot="$boot/werkzeuge/r12/ak3/tools/r12-magiskboot"
+          chmod 0755 "$magiskboot"
+          rc=0; "$magiskboot" > "$boot/magiskboot-hilfe.txt" 2>&1 || rc=$?
+          head -n 3 "$boot/magiskboot-hilfe.txt"
+          if [[ $rc -eq 126 || $rc -eq 127 ]] || ! grep -qi 'magisk' "$boot/magiskboot-hilfe.txt"; then
+            echo "ARM64-magiskboot ist auf dem Runner nicht ausführbar (rc=$rc)"; exit 1
+          fi
+          curl -fsSL --retry 4 --retry-all-errors --max-time 900 \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/v1.0.0-beta1/$REF_BOOT_NAME" \
+            -o "$boot/eingabe/referenz-boot.img"
+          echo "$REF_BOOT_SHA256  $boot/eingabe/referenz-boot.img" | sha256sum -c -
+          cp "$ART/Image" "$boot/eingabe/Image"
+          bash "$boot/werkzeuge/r12/assets/r12_boot_repack.sh" \
+            --original "$boot/eingabe/referenz-boot.img" \
+            --kernel "$boot/eingabe/Image" \
+            --output "$boot/ausgabe/boot.img" \
+            --magiskboot "$magiskboot" \
+            --work "$boot/repack-arbeit"
+          cat "$boot/repack-arbeit/REPACK_RESULT.txt"
+          grep -qx 'status=FILE_REPACK_AND_AVB_HASH_PASS' "$boot/repack-arbeit/REPACK_RESULT.txt"
+          grep -qx 'raw_ramdisk_unchanged=true' "$boot/repack-arbeit/REPACK_RESULT.txt"
+
+      - name: boot.img unabhängig prüfen (Kernel, Ramdisk, Header, AVB, Versionen)
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/boot-pruefung.log") 2>&1
+          release=$(cat "$OUT/include/config/kernel.release")
+          python3 -I - "$BOOT/ausgabe/boot.img" "$BOOT/eingabe/Image" "$BOOT/eingabe/referenz-boot.img" \
+            "$STOCK_RAMDISK_SHA256" "Linux version $release " \
+            "v4.2.0-rc3-99ff0a27@BakaSU" "v2.4.0" "23 (796)" <<'PY'
+          """Unabhängige Prüfung eines VEUX boot-v3 Images (128 MiB, AVB ohne Signatur).
+
+          Aufruf: boot_pruefen.py <boot.img> <Image> <referenz-boot.img> <stock-ramdisk-sha256> [Kennung ...]
+          Prüft:
+            * Header boot-v3/1580, Größe 128 MiB
+            * Kernel-Bytes == Image, Ramdisk == Referenz und == dokumentierte Stock-Ramdisk
+            * Header unterscheidet sich von der Referenz nur im Feld kernel_size
+            * AVB-Footer, vbmeta, genau ein sha256-Hash-Deskriptor für "boot",
+              keine Signatur, Digest = sha256(salt || boot[0:payload_end]) selbst nachgerechnet
+            * vbmeta unterscheidet sich von der Referenz nur in image_size und digest
+            * optional: Kennungen (Bytefolgen) müssen im Kernel vorkommen
+          """
+          import hashlib
+          import struct
+          import sys
+          from pathlib import Path
+
+          PAGE = 4096
+          SIZE = 134217728
+
+
+          def fehler(text):
+              raise SystemExit("BOOT_PRUEFUNG_FEHLER: " + text)
+
+
+          def lese_boot(pfad):
+              daten = Path(pfad).read_bytes()
+              if len(daten) != SIZE:
+                  fehler(f"{pfad}: Größe {len(daten)} statt {SIZE}")
+              if daten[:8] != b"ANDROID!":
+                  fehler(f"{pfad}: kein Android-Boot-Header")
+              k, r = struct.unpack_from("<II", daten, 8)
+              hsize = struct.unpack_from("<I", daten, 20)[0]
+              hver = struct.unpack_from("<I", daten, 40)[0]
+              if hver != 3 or hsize != 1580:
+                  fehler(f"{pfad}: Header v{hver}/{hsize}, erwartet v3/1580")
+              r_off = PAGE + (k + PAGE - 1) // PAGE * PAGE
+              ende = r_off + (r + PAGE - 1) // PAGE * PAGE
+              if ende >= SIZE - 65536:
+                  fehler(f"{pfad}: Nutzdaten zu groß für AVB-Reserve")
+              kernel = daten[PAGE:PAGE + k]
+              if kernel[56:60] != b"ARMd":
+                  fehler(f"{pfad}: Kernel ist kein rohes ARM64-Image")
+              return {"daten": daten, "k": k, "r": r, "kernel": kernel,
+                      "ramdisk": daten[r_off:r_off + r], "ende": ende}
+
+
+          def lese_avb(b):
+              d = b["daten"]
+              f = SIZE - 64
+              if d[f:f + 4] != b"AVBf":
+                  fehler("AVB-Footer fehlt")
+              orig, meta_off, meta_len = struct.unpack_from(">QQQ", d, f + 12)
+              if orig != b["ende"] or meta_off != b["ende"]:
+                  fehler(f"AVB-Footer beschreibt {orig}/{meta_off}, Nutzdaten enden bei {b['ende']}")
+              vb = d[meta_off:meta_off + meta_len]
+              if vb[:4] != b"AVB0":
+                  fehler("vbmeta-Header fehlt")
+              auth_len, aux_len = struct.unpack_from(">QQ", vb, 12)
+              algo = struct.unpack_from(">I", vb, 28)[0]
+              if auth_len != 0 or algo != 0:
+                  fehler("vbmeta ist signiert, erwartet unsigniert (Algorithmus NONE)")
+              desc_off, desc_len = struct.unpack_from(">QQ", vb, 96)
+              pos = 256 + desc_off
+              end = pos + desc_len
+              hashes = []
+              while pos < end:
+                  tag, folge = struct.unpack_from(">QQ", vb, pos)
+                  if tag == 2:
+                      img_size = struct.unpack_from(">Q", vb, pos + 16)[0]
+                      algo_name = vb[pos + 24:pos + 56].rstrip(b"\0")
+                      name_len, salt_len, dig_len = struct.unpack_from(">III", vb, pos + 56)
+                      name = vb[pos + 132:pos + 132 + name_len]
+                      salt = vb[pos + 132 + name_len:pos + 132 + name_len + salt_len]
+                      dig_pos = pos + 132 + name_len + salt_len
+                      hashes.append({"img_size": img_size, "algo": algo_name, "name": name,
+                                     "salt": salt, "digest": vb[dig_pos:dig_pos + dig_len],
+                                     "size_pos": pos + 16, "dig_pos": dig_pos, "dig_len": dig_len})
+                  elif tag != 0:
+                      fehler(f"unerwarteter AVB-Deskriptor {tag}")
+                  pos += 16 + folge
+              if len(hashes) != 1:
+                  fehler(f"{len(hashes)} Hash-Deskriptoren, erwartet genau 1")
+              h = hashes[0]
+              if h["algo"] != b"sha256" or h["name"] != b"boot":
+                  fehler("Hash-Deskriptor ist nicht sha256/boot")
+              return vb, h
+
+
+          def main():
+              neu = lese_boot(sys.argv[1])
+              image = Path(sys.argv[2]).read_bytes()
+              ref = lese_boot(sys.argv[3])
+              stock_ramdisk = sys.argv[4]
+              kennungen = [k.encode() for k in sys.argv[5:]]
+
+              if neu["kernel"] != image:
+                  fehler("Kernel im boot.img ist nicht identisch mit dem gebauten Image")
+              if neu["ramdisk"] != ref["ramdisk"]:
+                  fehler("Ramdisk unterscheidet sich von der Referenz")
+              if hashlib.sha256(neu["ramdisk"]).hexdigest() != stock_ramdisk:
+                  fehler("Ramdisk ist nicht die dokumentierte Stock-Ramdisk")
+              kopf_neu = bytearray(neu["daten"][:PAGE])
+              kopf_neu[8:12] = ref["daten"][8:12]
+              if bytes(kopf_neu) != ref["daten"][:PAGE]:
+                  fehler("Boot-Header unterscheidet sich außer bei kernel_size")
+
+              vb_neu, h_neu = lese_avb(neu)
+              vb_ref, h_ref = lese_avb(ref)
+              if h_neu["img_size"] != neu["ende"]:
+                  fehler("AVB image_size passt nicht zu den Nutzdaten")
+              nachgerechnet = hashlib.sha256(h_neu["salt"] + neu["daten"][:neu["ende"]]).digest()
+              if nachgerechnet != h_neu["digest"]:
+                  fehler("AVB-Digest stimmt nicht (selbst nachgerechnet)")
+              if len(vb_neu) != len(vb_ref):
+                  fehler("vbmeta-Länge geändert")
+              norm = bytearray(vb_neu)
+              norm[h_neu["size_pos"]:h_neu["size_pos"] + 8] = vb_ref[h_ref["size_pos"]:h_ref["size_pos"] + 8]
+              norm[h_neu["dig_pos"]:h_neu["dig_pos"] + 32] = vb_ref[h_ref["dig_pos"]:h_ref["dig_pos"] + 32]
+              if bytes(norm) != vb_ref:
+                  fehler("vbmeta unterscheidet sich außer bei image_size und digest")
+
+              for k in kennungen:
+                  if k not in image:
+                      fehler(f"Kennung fehlt im Kernel: {k.decode()}")
+                  print(f"Kernel enthält: {k.decode()}")
+              print(f"BOOT_PRUEFUNG=OK; kernel={len(image)} Bytes; ramdisk=Stock {stock_ramdisk[:12]}…; "
+                    f"AVB-Digest={nachgerechnet.hex()[:16]}… selbst nachgerechnet")
+              print("boot_sha256=" + hashlib.sha256(neu["daten"]).hexdigest())
+
+
+          if __name__ == "__main__":
+              main()
+          PY
+          cat "$LOGS/boot-pruefung.log" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: AnyKernel3-Paket (nur Boot-Partition) bauen
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/ak3.log") 2>&1
+          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35289_SUSFS240_NoMount231_AK3.zip
+          python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
+            "$BOOT/ausgabe/$zip_name" <<'PY'
+          """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
+
+          Aufruf: ak3_bauen.py <Image> <R13-MAIN-entpackt> <boot.img> <Ausgabe.zip>
+          Das Installationsskript sichert die aktive Boot-Partition nach
+          /data/local/tmp, packt den Kernel mit dem originalen R13-Repacker
+          (prüft boot-v3, Ramdisk und AVB) in das *aktuelle* Boot-Image des Geräts
+          und schreibt nur boot_<aktiver Slot>. Keine Module, kein /data/adb.
+          """
+          import hashlib
+          import struct
+          import sys
+          import zipfile
+          from pathlib import Path
+
+          image_pfad, main_dir, boot_pfad, zip_pfad = map(Path, sys.argv[1:5])
+          SOLL = {
+              "META-INF/com/google/android/update-binary": ("r12/ak3/META-INF/com/google/android/update-binary",
+                                                             "cf3ebe7183d5e3f25e9215cde7ef9dd956e836232a70f2a671891ab4889c7e7d"),
+              "META-INF/com/google/android/updater-script": ("r12/ak3/META-INF/com/google/android/updater-script", None),
+              "tools/ak3-core.sh": ("r12/ak3/tools/ak3-core.sh",
+                                    "f7a51cfe2e093016a34a76e16de6c9885c2d1992c3482fcabc668680e1f0f6bb"),
+              "tools/busybox": ("r12/ak3/tools/busybox",
+                                "66436dc1e97d22886ed2d35bd69a9cb82bb0fdba4e4267c5184cee1d39a2f5f4"),
+              "tools/r12-boot-repack.sh": ("r12/assets/r12_boot_repack.sh",
+                                           "68228ef26d83c711e5499f475ec5481bdbc17b6994d062610aa9cacc92e446e9"),
+              "tools/r12-magiskboot": ("r12/ak3/tools/r12-magiskboot",
+                                       "d7440e2cd89899426e809554bf793baef9804ccbe5a52ce34a8b6242725d3c77"),
+              "LICENSE": ("r12/ak3/LICENSE", None),
+          }
+
+
+          def sha(daten):
+              return hashlib.sha256(daten).hexdigest()
+
+
+          image = image_pfad.read_bytes()
+          image_sha = sha(image)
+          with boot_pfad.open("rb") as f:
+              kopf = f.read(4096)
+              k = struct.unpack_from("<I", kopf, 8)[0]
+              if f.read(k) != image:
+                  raise SystemExit("AK3_FEHLER: Image ist nicht der Kernel aus dem geprüften boot.img")
+
+          eintraege = {}
+          for ziel, (quelle, soll) in SOLL.items():
+              daten = (main_dir / quelle).read_bytes()
+              if soll and sha(daten) != soll:
+                  raise SystemExit(f"AK3_FEHLER: Prüfsumme falsch für {quelle}")
+              eintraege[ziel] = daten
+
+          script = r'''#!/sbin/sh
+          # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
+          # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
+          properties() { cat <<'VEUX_PROPERTIES'
+          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35289 SUSFS 2.4.0 NoMount 2.3.1 | BOOT ONLY
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=1
+          device.name1=veux
+          supported.versions=13
+          supported.patchlevels=
+          VEUX_PROPERTIES
+          }
+          set -eu
+          set -o pipefail
+          BLOCK=boot
+          IS_SLOT_DEVICE=1
+          SLOT_SELECT=active
+          RAMDISK_COMPRESSION=auto
+          PATCH_VBMETA_FLAG=0
+
+          veux_hash() {
+            local line
+            line=$(sha256sum "$1") || return 1
+            printf '%s\n' "${line%% *}"
+          }
+          veux_fail() {
+            ui_print "VEUX ABBRUCH: $*"
+            echo "VEUX_ABBRUCH: $*" >&2
+            exit 1
+          }
+          [ "$(veux_hash tools/ak3-core.sh)" = '@@CORE_SHA@@' ] || exit 1
+          . tools/ak3-core.sh
+
+          [ "$(getprop ro.product.device 2>/dev/null)" = veux ] || veux_fail 'Falsches Gerät'
+          [ "$(getprop ro.build.version.release 2>/dev/null)" = 13 ] || veux_fail 'Falsche Android-Version'
+          [ "$(veux_hash "$AKHOME/Image")" = '@@IMAGE_SHA@@' ] || veux_fail 'Kernel-Image beschädigt'
+          [ "$(veux_hash "$AKHOME/tools/r12-boot-repack.sh")" = '@@REPACK_SHA@@' ] || veux_fail 'Repacker beschädigt'
+          [ "$(veux_hash "$AKHOME/tools/r12-magiskboot")" = '@@MAGISK_SHA@@' ] || veux_fail 'magiskboot beschädigt'
+          case "$SLOT" in _a|_b) ;; *) veux_fail 'Unbekannter A/B-Slot' ;; esac
+          case "$BLOCK" in
+            /dev/block/by-name/boot_a|/dev/block/by-name/boot_b|/dev/block/bootdevice/by-name/boot_a|/dev/block/bootdevice/by-name/boot_b|/dev/block/platform/*/by-name/boot_a|/dev/block/platform/*/by-name/boot_b) ;;
+            *) veux_fail 'Unerwarteter Pfad der Boot-Partition' ;;
+          esac
+          [ "${BLOCK##*/}" = "boot$SLOT" ] || veux_fail 'Falscher Boot-Slot'
+          [ -b "$BLOCK" ] || veux_fail 'Boot-Partition ist kein Blockgerät'
+          [ "$(blockdev --getsize64 "$BLOCK")" = 134217728 ] || veux_fail 'Unerwartete Größe der Boot-Partition'
+
+          [ -d /data ] && [ -w /data ] || veux_fail 'Für die Sicherung wird beschreibbares /data benötigt'
+          BACKUP_ROOT=/data/local/tmp/veux-r13-boot-backups
+          mkdir -p "$BACKUP_ROOT" && chmod 700 "$BACKUP_ROOT" || veux_fail 'Sicherungsordner nicht anlegbar'
+          BACKUP_DIR=$(mktemp -d "$BACKUP_ROOT/boot${SLOT}_XXXXXXXX") || veux_fail 'Sicherung nicht anlegbar'
+          chmod 700 "$BACKUP_DIR"
+          ui_print "Sichere aktive Boot-Partition nach $BACKUP_DIR"
+          dd if="$BLOCK" of="$BACKUP_DIR/boot-before.img" bs=1048576 count=128 iflag=fullblock || veux_fail 'Sicherung fehlgeschlagen'
+          [ "$(wc -c < "$BACKUP_DIR/boot-before.img" | tr -d '[:space:]')" = 134217728 ] || veux_fail 'Sicherung unvollständig'
+          BEFORE_SHA=$(veux_hash "$BACKUP_DIR/boot-before.img") || veux_fail 'Prüfsumme der Sicherung fehlgeschlagen'
+          [ "$(veux_hash "$BLOCK")" = "$BEFORE_SHA" ] || veux_fail 'Boot-Partition hat sich während der Sicherung geändert'
+          printf '%s  boot-before.img\n' "$BEFORE_SHA" > "$BACKUP_DIR/SHA256SUMS"
+
+          WORK="$AKHOME/boot-work"
+          OUT="$AKHOME/boot-neu.img"
+          [ ! -e "$WORK" ] && [ ! -e "$OUT" ] || veux_fail 'Arbeitsdateien existieren schon'
+          sh "$AKHOME/tools/r12-boot-repack.sh" \
+            --original "$BACKUP_DIR/boot-before.img" \
+            --kernel "$AKHOME/Image" \
+            --output "$OUT" \
+            --magiskboot "$AKHOME/tools/r12-magiskboot" \
+            --work "$WORK" || veux_fail 'boot-v3/AVB-Repack nicht bestanden'
+          [ "$(veux_hash "$BLOCK")" = "$BEFORE_SHA" ] || veux_fail 'Boot-Partition vor dem Schreiben verändert'
+          AFTER_SHA=$(veux_hash "$OUT") || veux_fail 'Prüfsumme des neuen Boot-Images fehlgeschlagen'
+          grep -qx 'status=FILE_REPACK_AND_AVB_HASH_PASS' "$WORK/REPACK_RESULT.txt" || veux_fail 'Kein AVB/Ramdisk-Nachweis'
+          grep -qx "original_sha256=$BEFORE_SHA" "$WORK/REPACK_RESULT.txt" || veux_fail 'Falsches Ausgangsimage'
+          grep -qx "output_sha256=$AFTER_SHA" "$WORK/REPACK_RESULT.txt" || veux_fail 'Falsche Ausgabe'
+          grep -qx 'raw_ramdisk_unchanged=true' "$WORK/REPACK_RESULT.txt" || veux_fail 'Ramdisk verändert'
+          sync
+
+          ui_print 'Sicherung und Prüfungen bestanden, schreibe nur die aktive Boot-Partition.'
+          blockdev --setrw "$BLOCK" || veux_fail 'Boot-Partition bleibt schreibgeschützt'
+          dd if="$OUT" of="$BLOCK" bs=1048576 count=128 iflag=fullblock conv=notrunc,fsync || veux_fail 'Schreiben fehlgeschlagen, NICHT neu starten'
+          sync
+          [ "$(veux_hash "$BLOCK")" = "$AFTER_SHA" ] || veux_fail 'Rücklesen weicht ab, NICHT neu starten'
+          printf 'BOOT_RUECKLESEN=OK\nVORHER=%s\nNACHHER=%s\n' "$BEFORE_SHA" "$AFTER_SHA" > "$BACKUP_DIR/ERGEBNIS.txt"
+          sync
+          ui_print "Fertig. Sicherung: $BACKUP_DIR/boot-before.img"
+          '''
+          for schluessel, wert in {
+              "@@IMAGE_SHA@@": image_sha,
+              "@@CORE_SHA@@": SOLL["tools/ak3-core.sh"][1],
+              "@@REPACK_SHA@@": SOLL["tools/r12-boot-repack.sh"][1],
+              "@@MAGISK_SHA@@": SOLL["tools/r12-magiskboot"][1],
+          }.items():
+              script = script.replace(schluessel, wert)
+          assert "@@" not in script
+          code = "\n".join(z for z in script.splitlines() if not z.lstrip().startswith("#"))
+          assert "/data/adb" not in code and "do.modules=0" in script
+
+          eintraege["Image"] = image
+          eintraege["anykernel.sh"] = script.encode()
+          if zip_pfad.exists():
+              raise SystemExit("AK3_FEHLER: Ausgabe existiert schon")
+          with zipfile.ZipFile(zip_pfad, "w", allowZip64=True) as z:
+              for name, daten in sorted(eintraege.items()):
+                  info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+                  info.create_system = 3
+                  ausfuehrbar = name in ("anykernel.sh", "META-INF/com/google/android/update-binary") or name.startswith("tools/")
+                  info.external_attr = (0o100755 if ausfuehrbar else 0o100644) << 16
+                  info.compress_type = zipfile.ZIP_DEFLATED
+                  z.writestr(info, daten, compresslevel=7)
+          with zipfile.ZipFile(zip_pfad) as z:
+              assert z.testzip() is None
+              assert set(z.namelist()) == set(eintraege)
+              assert z.read("Image") == image
+          print("AK3=OK; Image=" + image_sha + "; zip_sha256=" + sha(zip_pfad.read_bytes()))
+          PY
+          unzip -p "$BOOT/ausgabe/$zip_name" anykernel.sh > "$WORK/anykernel.sh"
+          bash -n "$WORK/anykernel.sh"
+          cp "$BOOT/repack-arbeit/REPACK_RESULT.txt" "$BOOT/ausgabe/"
+          cp "$LOGS/boot-pruefung.log" "$BOOT/ausgabe/BOOT_PRUEFUNG.txt"
+          (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
+          cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
+          VEUX R13 CASS 5.4.274 - BakaSU 35289, SUSFS 2.4.0, NoMount 2.3.1
+
+          boot.img: Release-Boot v1.0.0-beta1 (Stock-Ramdisk) mit neuem Kernel,
+          AVB-Hash neu berechnet. Zum Testen zuerst: fastboot boot boot.img
+          (startet einmalig, ohne zu flashen; nur wenn der Bootloader das erlaubt).
+
+          AK3-ZIP: sichert die aktive Boot-Partition nach /data/local/tmp/veux-r13-boot-backups,
+          setzt den Kernel in das AKTUELLE Boot-Image des Geräts und schreibt nur boot_<Slot>.
+          Keine Module, kein /data/adb.
+
+          Ein erfolgreicher Build ist KEIN Nachweis, dass der Kernel auf dem Gerät startet.
+          Eigene Sicherung des Boot-Images bereithalten.
+          TXT
+          sed -i 's/^          //' "$BOOT/ausgabe/LIESMICH.txt"
+          ls -l "$BOOT/ausgabe"
+
+      - name: boot.img und AK3 hochladen
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: VEUX-R13-Boot-und-AK3-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/veux-r13/boot/ausgabe/
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Compilerprotokolle sichern
         if: always()
