@@ -1,0 +1,222 @@
+name: Build sweet (BakaSU + SUSFS + NoMount)
+
+# Redmi Note 10 Pro (sweet / sweetin)
+# Basis: offizielles Xiaomi sweet-r-oss (Kernel 4.14.180), Upstream -> 4.14.190
+# Root: BakaSU  |  Root-Hiding: SUSFS v2.4.0 (4.14-Backport)  |  Module: NoMount (built-in)
+#
+# Hinweis: Das ist ein Erst-Entwurf. Kernel-Builds mit so vielen Patches laufen
+# selten im ersten Versuch durch. Rechne mit 1-2 Runden Feintuning bei
+# Upstream-Merge, Hook-Checks (BakaSU bricht bei fehlenden Hooks ab) und defconfig.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bakasu_ref:
+        description: "BakaSU Branch/Tag/Commit (main = alle Commits)"
+        required: false
+        default: "main"
+      nomount_ref:
+        description: "NoMount Branch/Tag (dev = alle Commits)"
+        required: false
+        default: "dev"
+      do_upstream:
+        description: "Kernel auf 4.14.190 upstreamen"
+        type: boolean
+        default: true
+
+env:
+  # --- Quellen ---
+  KERNEL_REPO: https://github.com/MiCode/Xiaomi_Kernel_OpenSource.git
+  KERNEL_BRANCH: sweet-r-oss
+  DEFCONFIG: sweet_user_defconfig
+  ARCH: arm64
+  # Ziel-Sublevel fuer den Upstream
+  TARGET_VERSION: v4.14.190
+  # Toolchain (proton-clang: clang 13 + aarch64/arm32 GCC, klassisch fuer sm6150/4.14)
+  CLANG_REPO: https://github.com/kdrag0n/proton-clang
+  # SUSFS-Backport-Patches (enthaelt susfs_patch_to_4.14.patch = SUSFS v2.4.0)
+  SUSFS_REPO: https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd.git
+  # NoMount
+  NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
+  # AnyKernel3 zum Verpacken
+  AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # ---------------------------------------------------------------
+      - name: Build-Abhaengigkeiten
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev build-essential \
+            device-tree-compiler cpio lz4 zip git ccache python3
+
+      # ---------------------------------------------------------------
+      - name: Kernelquelle holen (sweet-r-oss)
+        run: |
+          git clone --depth=1 -b "$KERNEL_BRANCH" "$KERNEL_REPO" kernel
+          cd kernel
+          # Minimale Git-Identitaet fuer Merge/Setup-Scripts
+          git config user.email "ci@local"
+          git config user.name "ci"
+          head -5 Makefile
+
+      # ---------------------------------------------------------------
+      - name: Upstream auf 4.14.190
+        if: ${{ inputs.do_upstream }}
+        working-directory: kernel
+        run: |
+          set -e
+          git remote add stable \
+            https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
+          # Nur die paar Stable-Commits bis zum Ziel-Tag laden
+          git fetch --depth=400 stable tag "$TARGET_VERSION"
+          echo "== Merge $TARGET_VERSION =="
+          if ! git merge --no-edit "$TARGET_VERSION"; then
+            echo "::error::Upstream-Merge hat Konflikte."
+            echo "Konfliktdateien:"
+            git diff --name-only --diff-filter=U
+            echo "-> Einmalig lokal aufloesen und ins Build-Repo pushen,"
+            echo "   oder do_upstream abschalten (SUSFS spooft die uname ohnehin)."
+            exit 1
+          fi
+          echo "VERSION nach Merge:"; head -4 Makefile
+
+      # ---------------------------------------------------------------
+      - name: Toolchain (proton-clang)
+        run: |
+          git clone --depth=1 "$CLANG_REPO" clang
+          echo "$PWD/clang/bin" >> "$GITHUB_PATH"
+          clang/bin/clang --version | head -1
+
+      # ---------------------------------------------------------------
+      - name: BakaSU einbinden
+        working-directory: kernel
+        run: |
+          set -e
+          # Offizielles BakaSU-Setup: klont nach KernelSU/, legt Symlink +
+          # Eintraege in drivers/Makefile und drivers/Kconfig an.
+          REF="${{ inputs.bakasu_ref }}"
+          curl -LSs "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
+            | bash -s -- ${REF:-}
+          echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+
+      # ---------------------------------------------------------------
+      - name: SUSFS v2.4.0 (4.14) einbinden
+        working-directory: kernel
+        run: |
+          set -e
+          git clone --depth=1 "$SUSFS_REPO" ../susfs
+          # 1) Hook-Aufrufe in die Kernelquellen schreiben (Inline-Hook-Modus).
+          cp ../susfs/Patches/susfs_inline_hook_patches.sh .
+          bash susfs_inline_hook_patches.sh
+          # 2) SUSFS-Kernteil (fs/susfs.c, include/linux/susfs*.h, Kconfig) anwenden.
+          cp ../susfs/Patches/Patch/susfs_patch_to_4.14.patch .
+          # --fuzz erlaubt leichte Kontext-Abweichungen gegenueber Vendor-Tree.
+          if ! patch -p1 --fuzz=3 < susfs_patch_to_4.14.patch; then
+            echo "::error::SUSFS-Patch nicht sauber. Pruefe *.rej-Dateien."
+            find . -name '*.rej'
+            exit 1
+          fi
+
+      # ---------------------------------------------------------------
+      - name: NoMount einbinden (built-in)
+        working-directory: kernel
+        run: |
+          set -e
+          REF="${{ inputs.nomount_ref }}"
+          # Offizielles NoMount-Setup: kopiert Quelle nach fs/nomount/,
+          # ergaenzt fs/Makefile und fs/Kconfig.
+          curl -LSs "https://raw.githubusercontent.com/maxsteeel/nomount/dev/kernel/setup.sh" \
+            | sh -s -- ${REF:-}
+
+      # ---------------------------------------------------------------
+      - name: defconfig ergaenzen
+        working-directory: kernel
+        run: |
+          set -e
+          CFG="arch/arm64/configs/${DEFCONFIG}"
+          {
+            echo "CONFIG_KSU=y"
+            echo "CONFIG_KALLSYMS=y"
+            echo "CONFIG_KALLSYMS_ALL=y"
+            echo "CONFIG_KSU_SUSFS=y"
+            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
+            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
+            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
+            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
+            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
+            echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
+            echo "CONFIG_NOMOUNT=y"
+          } >> "$CFG"
+          echo "Ergaenzte Optionen:"; tail -20 "$CFG"
+
+      # ---------------------------------------------------------------
+      - name: Kernel bauen
+        working-directory: kernel
+        run: |
+          set -e
+          export ARCH=arm64 SUBARCH=arm64
+          MAKE_ARGS="-j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          make $MAKE_ARGS "$DEFCONFIG"
+          make $MAKE_ARGS 2>&1 | tee ../build.log
+          ls -lh out/arch/arm64/boot/
+
+      # ---------------------------------------------------------------
+      - name: AnyKernel3-Zip packen
+        working-directory: kernel
+        run: |
+          set -e
+          git clone --depth=1 "$AK3_REPO" ../AnyKernel3
+          cd ../AnyKernel3
+          rm -rf .git modules patch ramdisk
+          # Kernel-Image einlegen (4.14 sweet nutzt Image.gz-dtb falls vorhanden)
+          IMG=../kernel/out/arch/arm64/boot/Image.gz-dtb
+          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image.gz
+          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image
+          cp "$IMG" ./
+          # dtbo falls erzeugt
+          cp ../kernel/out/arch/arm64/boot/dtbo.img ./ 2>/dev/null || true
+          # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
+          {
+            printf '%s\n' "properties() { '"
+            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount"
+            printf '%s\n' "do.devicecheck=1"
+            printf '%s\n' "do.modules=0"
+            printf '%s\n' "do.systemless=1"
+            printf '%s\n' "do.cleanup=1"
+            printf '%s\n' "do.cleanuponabort=1"
+            printf '%s\n' "device.name1=sweet"
+            printf '%s\n' "device.name2=sweetin"
+            printf '%s\n' "supported.versions="
+            printf '%s\n' "'; }"
+            printf '%s\n' "block=/dev/block/bootdevice/by-name/boot;"
+            printf '%s\n' "is_slot_device=0;"
+            printf '%s\n' "ramdisk_compression=auto;"
+            printf '%s\n' ". tools/ak3-core.sh;"
+            printf '%s\n' "split_boot;"
+            printf '%s\n' "flash_boot;"
+          } > anykernel.sh
+          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M).zip"
+          zip -r9 "../$OUT" . -x '.git*'
+          echo "ZIP=$OUT" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------
+      - name: Artefakte hochladen
+        uses: actions/upload-artifact@v4
+        with:
+          name: sweet-kernel
+          path: |
+            ${{ env.ZIP }}
+            kernel/out/arch/arm64/boot/Image*
+            build.log
+          retention-days: 14
