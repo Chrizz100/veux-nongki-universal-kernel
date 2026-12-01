@@ -41,8 +41,6 @@ env:
   SUSFS_COMMIT: 3bffd48aac83d280856740ca07f0cf972f78d12d
   # NoMount
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
-  # AnyKernel3 zum Verpacken
-  AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
 
 jobs:
   build:
@@ -64,7 +62,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: repo
-          sparse-checkout: sweet/patches
+          sparse-checkout: |
+            sweet/patches
+            sweet/boot
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -215,43 +215,21 @@ jobs:
           ls -lh out/arch/arm64/boot/
 
       # ---------------------------------------------------------------
-      - name: AnyKernel3-Zip packen
-        working-directory: kernel
+      - name: boot.img erzeugen
         run: |
-          set -e
-          git clone --depth=1 "$AK3_REPO" ../AnyKernel3
-          cd ../AnyKernel3
-          rm -rf .git modules patch ramdisk
-          # Kernel-Image einlegen (4.14 sweet nutzt Image.gz-dtb falls vorhanden)
-          IMG=../kernel/out/arch/arm64/boot/Image.gz-dtb
-          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image.gz
-          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image
-          cp "$IMG" ./
-          # dtbo falls erzeugt
-          cp ../kernel/out/arch/arm64/boot/dtbo.img ./ 2>/dev/null || true
-          # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
-          {
-            printf '%s\n' "properties() { '"
-            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount"
-            printf '%s\n' "do.devicecheck=1"
-            printf '%s\n' "do.modules=0"
-            printf '%s\n' "do.systemless=1"
-            printf '%s\n' "do.cleanup=1"
-            printf '%s\n' "do.cleanuponabort=1"
-            printf '%s\n' "device.name1=sweet"
-            printf '%s\n' "device.name2=sweetin"
-            printf '%s\n' "supported.versions="
-            printf '%s\n' "'; }"
-            printf '%s\n' "block=/dev/block/bootdevice/by-name/boot;"
-            printf '%s\n' "is_slot_device=0;"
-            printf '%s\n' "ramdisk_compression=auto;"
-            printf '%s\n' ". tools/ak3-core.sh;"
-            printf '%s\n' "split_boot;"
-            printf '%s\n' "flash_boot;"
-          } > anykernel.sh
-          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M).zip"
-          zip -r9 "../$OUT" . -x '.git*'
-          echo "ZIP=$OUT" >> "$GITHUB_ENV"
+          # Header (Cmdline, Offsets, OS-Version), Ramdisk und DTB stammen aus der
+          # Original-boot.img des Geraets (sweet/boot/), nur der Kernel wird ersetzt.
+          # Header v2, kein A/B -> direkt mit 'fastboot flash boot boot.img' flashbar.
+          IMG=kernel/out/arch/arm64/boot/Image.gz
+          test -s "$IMG"
+          python3 repo/sweet/boot/mkboot.py pack \
+            --params repo/sweet/boot/params.json \
+            --kernel "$IMG" \
+            --ramdisk repo/sweet/boot/ramdisk.cpio.gz \
+            --dtb repo/sweet/boot/dtb.img \
+            -o boot.img
+          sha256sum boot.img | tee boot.img.sha256
+          ls -lh boot.img
 
       # ---------------------------------------------------------------
       - name: Artefakte hochladen
@@ -260,7 +238,8 @@ jobs:
         with:
           name: sweet-kernel
           path: |
-            *.zip
+            boot.img
+            boot.img.sha256
             kernel/out/arch/arm64/boot/Image*
             build.log
           if-no-files-found: warn

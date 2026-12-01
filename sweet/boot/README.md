@@ -1,0 +1,20 @@
+# boot.img statt AnyKernel3
+
+Der Workflow baut `boot.img` direkt (Schritt "boot.img erzeugen"):
+
+- `params.json`: Header-Werte aus der Original-`boot.img` des Geraets (Header v2, Page 4096,
+  Kernel 0x8000, Ramdisk 0x1000000, Tags 0x100, DTB 0x1f00000, OS 13.0.0 / 2023-11, Cmdline).
+- `ramdisk.cpio.gz`, `dtb.img`: unveraendert aus der Original-`boot.img`.
+- Ersetzt wird nur der Kernel (`Image.gz`, ohne angehaengte DTB, wie im Original).
+- `mkboot.py`: Packer. Geprueft: Rebuild mit dem Original-Kernel ist **bytegleich** zur Original-Datei
+  (22 269 952 Bytes, ohne AVB-Footer).
+
+Flashen (Geraet: sweet, kein A/B, Bootloader muss entsperrt sein):
+
+    fastboot flash boot boot.img
+
+Wegen AVB (der Hash der Boot-Partition steht in `vbmeta`) kann zusaetzlich noetig sein:
+
+    fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
+
+(`vbmeta.img` aus der eigenen ROM.) Rueckweg: Original-`boot.img` mit `fastboot flash boot` zurueckspielen.
