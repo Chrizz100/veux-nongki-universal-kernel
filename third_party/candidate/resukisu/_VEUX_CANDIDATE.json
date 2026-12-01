@@ -1,9 +1,9 @@
 {
-  "ahead": 122,
+  "ahead": 123,
   "base": "9be0f347f38e790c846915bd5f9c24b337f85c4e",
   "build_verified": false,
   "changed": true,
-  "commit": "6a9851e06ef5173af3f9b4c22231817bec5bb828",
+  "commit": "44011d7bfb16c2a1fce585c4614128b8f10e780b",
   "compatibility_errors": [],
   "component": "resukisu",
   "component_gate": false,
@@ -16,7 +16,7 @@
   "device_pass_inferred": false,
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,
-  "local_version": 4592,
+  "local_version": 4593,
   "missing_paths": [],
   "ref": "refs/heads/main",
   "review_reasons": [
@@ -29,5 +29,5 @@
   "tag": "v4.2.0-rc3",
   "uapi": 6,
   "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-  "version": "35292"
+  "version": "35293"
 }
