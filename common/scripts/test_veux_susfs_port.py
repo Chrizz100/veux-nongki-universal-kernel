@@ -375,6 +375,45 @@ class TreeTests(unittest.TestCase):
         self.assertEqual(report["hooks"], ["[+] fs/exec.c Patched!"])
         self.assertEqual(report["restore"]["restored_hunks"], 2)
 
+    JUNK = ("diff --git a/drivers/x/fts_lib/Makefile.rej b/drivers/x/fts_lib/Makefile.rej\ndeleted file mode 100644\n"
+            "--- a/drivers/x/fts_lib/Makefile.rej\n+++ /dev/null\n@@ -1,2 +0,0 @@\n--- a/other\n+++ b/other\n")
+
+    def test_usable_patch_drops_patch_leftover_sections_and_keeps_the_rest_byte_for_byte(self):
+        real = "diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1 +1,2 @@\n int one;\n+int two;\r\n"
+        orig = "diff --git a/a.c.orig b/a.c.orig\nnew file mode 100644\n--- /dev/null\n+++ b/a.c.orig\n@@ -0,0 +1 @@\n+x\n"
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_bytes((real + self.JUNK + orig + "diff --git a/b.c b/b.c\n--- a/b.c\n+++ b/b.c\n").encode())
+        cleaned, dropped = port.usable_patch(patch, Path(self._tmp.name, "w"))
+        self.assertEqual(dropped, ["drivers/x/fts_lib/Makefile.rej", "a.c.orig"])
+        self.assertEqual(cleaned.read_bytes(),
+                         (real + "diff --git a/b.c b/b.c\n--- a/b.c\n+++ b/b.c\n").encode())
+        self.assertEqual(patch.read_bytes()[:len(real)], real.encode(), "the original is not touched")
+
+    def test_usable_patch_returns_the_same_file_when_there_is_nothing_to_drop(self):
+        patch = Path(self._tmp.name, "port.patch")
+        patch.write_text("diff --git a/a.c b/a.c\n--- a/a.c\n+++ b/a.c\n@@ -1 +1,2 @@\n int one;\n+int two;\n")
+        self.assertEqual(port.usable_patch(patch, Path(self._tmp.name, "w")), (patch, []))
+        self.assertFalse(Path(self._tmp.name, "w").exists())
+
+    def test_a_port_with_leftover_sections_converts_and_reports_what_it_ignored(self):
+        self.write("fs/namei.c", "int a;\nint b;\nint c;\n")
+        self.commit_vendor()
+        port_repo = Path(self._tmp.name, "portrepo")
+        (port_repo / "Patches/Patch").mkdir(parents=True)
+        (port_repo / "Patches/Patch/susfs_patch_to_5.4.patch").write_text(
+            self.JUNK + "diff --git a/fs/namei.c b/fs/namei.c\n--- a/fs/namei.c\n+++ b/fs/namei.c\n@@ -1,3 +1,4 @@\n"
+            " int a;\n int b;\n+int susfs_new;\n int c;\n"
+            "diff --git a/fs/susfs.c b/fs/susfs.c\nnew file mode 100644\n--- /dev/null\n+++ b/fs/susfs.c\n@@ -0,0 +1 @@\n+new\n"
+            "diff --git a/include/linux/susfs.h b/include/linux/susfs.h\nnew file mode 100644\n--- /dev/null\n"
+            "+++ b/include/linux/susfs.h\n@@ -0,0 +1 @@\n+h\n"
+            "diff --git a/include/linux/susfs_def.h b/include/linux/susfs_def.h\nnew file mode 100644\n--- /dev/null\n"
+            "+++ b/include/linux/susfs_def.h\n@@ -0,0 +1 @@\n+#define SUSFS_VERSION \"v9.9.9\"\n")
+        (port_repo / "Patches/susfs_inline_hook_patches.sh").write_text('#!/bin/bash\necho "[+] fs/exec.c Patched!"\n')
+        report = port.convert(self.src, (), port_repo, Path(self._tmp.name, "work"))
+        self.assertEqual(report["ignored_leftovers"], ["drivers/x/fts_lib/Makefile.rej"])
+        self.assertEqual((self.src / "fs/namei.c").read_text(), "int a;\nint b;\nint susfs_new;\nint c;\n")
+        self.assertFalse(list(self.src.rglob("*.rej")))
+
     def test_marker_ignores_suspend_and_checksum_style_names(self):
         for line in ("if (dev->power.is_suspended)", "csum = checksum(buf);", "resume_suspended_devices();"):
             self.assertFalse(port.is_susfs_hunk({"old": [line], "new": []}), line)

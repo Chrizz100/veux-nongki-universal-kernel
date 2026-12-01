@@ -5,6 +5,7 @@ on:
   push:
     branches:
     - updater-auto-follow-bakasu
+    - port-skip-reject-files
     paths:
     - .github/workflows/veux-susfs-port-proof.yml
 permissions:
@@ -14,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '8'
+  PROOF_REVISION: '10'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
@@ -62,14 +63,15 @@ jobs:
       if: always()
       shell: bash
       run: |
-        log="$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}/compile.log"
-        if [ -f "$log" ]; then
-          echo "== compile.log: $(wc -l < "$log") lines"
+        shown=0
+        for log in "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}"/*.log; do
+          [ -f "$log" ] || continue
+          shown=1
+          echo "== $(basename "$log"): $(wc -l < "$log") lines"
           echo "== first errors"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*" "$log" || true
           echo "== tail"; tail -n 25 "$log"
-        else
-          echo "no compile.log"
-        fi
+        done
+        [ "$shown" = 1 ] || echo "no logs in diagnostics"
         for x in "$RUNNER_TEMP/veux-builds/diagnostics/${{ matrix.kernel }}"/failed-sources/*.excerpt.txt; do
           [ -f "$x" ] || continue
           echo "== source behind the first error: $x"; head -n 100 "$x"
