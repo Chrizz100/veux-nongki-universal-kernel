@@ -468,6 +468,33 @@ def split_patch(text):
     return sections
 
 
+LEFTOVER_SUFFIXES = (".rej", ".orig")
+
+
+def usable_patch(patch, work):
+    """The port patch minus the sections for patch(1) leftovers (*.rej, *.orig).
+
+    The authors' own tree held such files and one of their commits put their deletion into the port; no tree
+    of ours has them, so git apply refuses the whole patch ("No such file or directory"). A file with such a
+    suffix is never kernel source. Everything else stays byte for byte. Returns (path to use, dropped names).
+    """
+    patch, work = Path(patch), Path(work)
+    kept, dropped = [], []
+    for piece in re.split(rb"(?m)^(?=diff --git )", patch.read_bytes()):
+        head = piece.split(b"\n", 1)[0].split()
+        name = head[3][2:].decode(errors="surrogateescape") if piece.startswith(b"diff --git ") and len(head) > 3 else ""
+        if name.endswith(LEFTOVER_SUFFIXES):
+            dropped.append(name)
+        else:
+            kept.append(piece)
+    if not dropped:
+        return patch, []
+    work.mkdir(parents=True, exist_ok=True)
+    cleaned = work / "port-without-leftovers.patch"
+    cleaned.write_bytes(b"".join(kept))
+    return cleaned, dropped
+
+
 def apply_port(src, patch, work):
     """Step 2. Whole-patch git apply; files whose vendor context differs fall back to fuzz with proof."""
     src, patch, work = Path(src), Path(patch), Path(work)
@@ -632,7 +659,8 @@ def probe(src, vendor_kernel, bakasu_kernel, port, script, work, skip=(), mirror
     from veux_bakasu_host_hooks import adapt_and_verify, check_hooks
     src, work = Path(src), Path(work)
     work.mkdir(parents=True, exist_ok=True)
-    report = {"steps": {}}
+    port, ignored = usable_patch(port, work)
+    report = {"steps": {}, "ignored_leftovers": ignored}
 
     def step(name, function):
         try:
@@ -711,8 +739,11 @@ def convert(src, skip, port_repo, work):
     patch, script = port_repo / PORT_PATCH_PATH, port_repo / PORT_SCRIPT_PATH
     require(patch.is_file() and script.is_file(), "SUSFS port files missing in the port repository")
     work.mkdir(parents=True, exist_ok=True)
+    patch, ignored = usable_patch(patch, work)
+    if ignored:
+        print("SUSFS-PORT: ignored patch leftovers in the port: " + ", ".join(ignored), flush=True)
     targets = patch_targets(patch)
-    report = {"restore": restore_tree(src, skip, targets, near_files=set(targets))}
+    report = {"ignored_leftovers": ignored, "restore": restore_tree(src, skip, targets, near_files=set(targets))}
     report["restore"]["files"] = {f: {k: v for k, v in row.items() if k != "near"} | {"near": len(row["near"])}
                                   for f, row in report["restore"]["files"].items()}
     report["restore"]["shape_repaired"] = {f: row["shape"] for f, row in report["restore"]["files"].items()
