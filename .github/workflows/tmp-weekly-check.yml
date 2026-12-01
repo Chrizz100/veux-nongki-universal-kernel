@@ -26,7 +26,7 @@ jobs:
         git init -q --bare "$RUNNER_TEMP/origin.git"
         git checkout -q -B main
         git push -q "$RUNNER_TEMP/origin.git" HEAD:refs/heads/main
-        git remote add origin "$RUNNER_TEMP/origin.git"
+        git remote set-url origin "$RUNNER_TEMP/origin.git"
         # pretend a promotion just wrote a newer build reference
         python3 - <<'PY'
         import json, pathlib
