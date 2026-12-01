@@ -6,6 +6,7 @@ on:
     branches:
     - updater-auto-follow-bakasu
     - port-skip-reject-files
+    - v4-show-compile-errors
     paths:
     - .github/workflows/veux-susfs-port-proof.yml
 permissions:
@@ -15,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '10'
+  PROOF_REVISION: '11'
 jobs:
   proof:
     name: Proof ${{ matrix.kernel }}
