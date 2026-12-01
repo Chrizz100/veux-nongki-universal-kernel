@@ -1,0 +1,45 @@
+---
+name: TMP weekly schedule check (deleted before merge)
+on:
+  push:
+    branches:
+    - weekly-schedule
+    paths:
+    - .github/workflows/tmp-weekly-check.yml
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0
+        persist-credentials: false
+    - name: News check as a schedule would run it
+      shell: bash
+      run: python3 common/scripts/veux_upstream_news.py --event schedule
+    - name: Label step against a local origin
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init -q --bare "$RUNNER_TEMP/origin.git"
+        git checkout -q -B main
+        git push -q "$RUNNER_TEMP/origin.git" HEAD:refs/heads/main
+        git remote add origin "$RUNNER_TEMP/origin.git"
+        # pretend a promotion just wrote a newer build reference
+        python3 - <<'PY'
+        import json, pathlib
+        p = pathlib.Path('common/contracts/CURRENT_BUILD.json'); d = json.loads(p.read_text())
+        d['targets']['resukisu']['version'] = 99999
+        p.write_text(json.dumps(d, indent=1, sort_keys=True) + '\n')
+        PY
+        git -c user.name=t -c user.email=t@t commit -q -am 'promotion stand-in'
+        git push -q origin HEAD:refs/heads/main
+        # the step exactly as in the updater (minus the GitHub auth header)
+        python3 common/scripts/veux_readme_labels.py
+        if git diff --quiet -- README.md; then echo "BAD: nothing changed"; exit 1; fi
+        git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m 'docs: update README labels from CURRENT_BUILD [skip ci]' -- README.md
+        git push origin HEAD:refs/heads/main
+        git --git-dir="$RUNNER_TEMP/origin.git" log --oneline -3 main
+        git --git-dir="$RUNNER_TEMP/origin.git" show main:README.md | grep -n "99999" | head -3

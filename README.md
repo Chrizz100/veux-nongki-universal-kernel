@@ -9,9 +9,12 @@ The currently validated target platform is:
 * **Device:** Xiaomi / POCO `veux` (SM6375)
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
-* **ReSukiSU:** **35157** / `3d1185d8`
-* **UAPI:** **4**
+<!-- veux:auto platform -->
+* **ReSukiSU:** **35203** / `8770c7e3`
+* **UAPI:** **5**
 * **SUSFS:** **2.3.0**
+* **NoMount:** **20**
+<!-- /veux:auto -->
 * **Module-load-filter:** excluded
 
 > \\\*\\\*Important:\\\*\\\* These kernels are validated for the Android 13 stock-vendor environment used by this project.
@@ -30,14 +33,16 @@ Kernel version alone is therefore not a compatibility guarantee.
 
 ## Available builds
 
-|Kernel|ReSukiSU|UAPI|SUSFS|Target|Validation|
-|-|-|-:|-:|-|-|
-|**5.4.274**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**DEVICE PASS**|
-|**5.4.292**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35157 / `3d1185d8`|4|2.3.0|A13 stock vendor|**STATIC BOOT PASS**|
+<!-- veux:auto table -->
+|Kernel|ReSukiSU|UAPI|SUSFS|NoMount|Target|Validation|
+|-|-|-:|-:|-:|-|-|
+|**5.4.274**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+<!-- /veux:auto -->
 
 ## Validation status
 
@@ -68,9 +73,11 @@ These builds passed:
 * Static Android Boot v3 validation
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
-* ReSukiSU 35157 integration checks
-* UAPI 4 checks
+<!-- veux:auto checks -->
+* ReSukiSU 35203 integration checks
+* UAPI 5 checks
 * SUSFS 2.3.0 integration checks
+<!-- /veux:auto -->
 
 **Real-device validation is still pending for these kernel versions.**
 
