@@ -187,6 +187,10 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
+          if [ "${{ inputs.do_upstream }}" != "true" ]; then
+            MAKE_ARGS="$MAKE_ARGS GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-"
+          fi
           make $MAKE_ARGS "$DEFCONFIG"
           make $MAKE_ARGS 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
