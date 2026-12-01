@@ -69,3 +69,22 @@ gleichnamige Ausgabeabschnitte zusammen, `ld.lld` nicht. Mit lld lag `.bss.rtic`
 reserviert, nicht genullt. Ergebnis: Bootloop, auch ohne BakaSU/SUSFS/NoMount.
 Der Patch legt `.bss.rtic` innerhalb von `__bss_start..__bss_stop` ab. `boot_audit.py`
 prueft das jetzt anhand der `System.map` (Check "Linker-Layout").
+
+## Befund: Stock-Module (MIUI 14, Android 13) passen zu keinem oeffentlichen Branch
+
+Aus dem pstore-Log: alle 37 Vendor-Module (Audio, WLAN, Fingerabdruck, exfat) werden mit
+"disagrees about version of symbol module_layout" abgelehnt. Gemessene CRC von module_layout
+(nur kernel/module.c mit exakter ROM-Config uebersetzt):
+
+| Quelle | module_layout |
+|---|---|
+| ROM-Kernel (aus boot.img ausgelesen) | 0xe3ee273e |
+| sweet-r-oss | 0x43849fdb |
+| sweet_k6a-r-oss, courbet-r-oss, phoenix-r-oss | 0xc067e47d |
+
+Die Config ist nicht die Ursache (gleiche CRC mit exakter ROM-Config). Der Android-13-Quellstand
+von Xiaomi ist nicht oeffentlich.
+
+`0004-module-force-vendor-crc.patch` (experimentell, NICHT im Workflow): laedt Module trotz
+CRC-Abweichung (wie `modprobe --force`). Funktioniert nur, wenn die von den Modulen benutzten
+Strukturen gleich aufgebaut sind; nur mit `fastboot boot` testen.

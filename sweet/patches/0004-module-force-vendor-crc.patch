@@ -1,0 +1,22 @@
+diff --git a/kernel/module.c b/kernel/module.c
+index 31c562345..9f1840a76 100644
+--- a/kernel/module.c
++++ b/kernel/module.c
+@@ -1322,9 +1322,15 @@ static int check_version(const struct load_info *info,
+ 	return 1;
+ 
+ bad_version:
+-	pr_warn("%s: disagrees about version of symbol %s\n",
++	/*
++	 * Stock-MIUI-Module sind gegen den nicht veroeffentlichten Android-13-Kernel
++	 * gebaut; ihre Symbol-CRCs passen nicht zu diesem Quellstand. Nicht ablehnen,
++	 * sondern wie "modprobe --force" laden und den Kernel als forced markieren.
++	 */
++	pr_warn("%s: disagrees about version of symbol %s (ignoriert)\n",
+ 	       info->name, symname);
+-	return 0;
++	add_taint_module(mod, TAINT_FORCED_MODULE, LOCKDEP_STILL_OK);
++	return 1;
+ }
+ 
+ static inline int check_modstruct_version(const struct load_info *info,
