@@ -32,7 +32,19 @@ Beide Seiten behalten: `drivers/block/virtio_blk.c` (PFK-Felder + `refcount_t re
 - f2fs-xattr-Fix (`XATTR_SIZE(xnid, inode)`, Race beim Lesen von `i_xattr_nid`) nicht portiert.
 - Weitere Stable-Fixes in den oben genannten Dateien fehlen; keine Sicherheitsgarantie fuer 4.14.190.
 
-## Status
+## 0002-gsi-genksyms-packed-params.patch
 
-- Patch liegt sauber auf Basis-Commit an; `sweet_user_defconfig` ok; alle Objekte kompilieren (Proton-clang 13).
-- Linkschritt `vmlinux`: `dangerous relocation` in `drivers/platform/msm/gsi/gsi.o` - Ursache noch offen (Vergleich mit unveraendertem Basis-Tree laeuft).
+Eigenstaendiger Vendor-Fix (auch ohne Upstream noetig): In `include/linux/msm_gsi.h` und
+`drivers/platform/msm/gsi/gsi.c` steht `__packed` in Typ-Verwendungen (`union __packed X val`).
+genksyms (MODVERSIONS) kann das nicht parsen; nach dem Syntaxfehler fehlt der CRC von
+`gsi_write_channel_scratch`, der Linker meldet `dangerous relocation` (GNU ld) bzw.
+`cannot be used against symbol __crc_...` (lld). Der Fix entfernt `__packed` nur an
+Verwendungen, nicht an den Definitionen. Der unveraenderte Tree hat denselben Fehler.
+
+## Build-Status (lokal geprueft, Proton-clang 13, Ubuntu 24.04, gcc 13)
+
+- 0001 + 0002 auf `758bb7ef`: vollstaendiger Build, `Image.gz-dtb` (30 MB), `Linux version 4.14.190`.
+- Linken mit **`LD=ld.lld`** (Paket `lld`): GNU ld scheitert im Original und im gepatchten Tree
+  an `relocation truncated ... against .bss.rtic` (SELinux/RTIC), lld nicht.
+- `CC` explizit auf Proton-clang setzen; Host-Tools mit `HOSTCC=gcc HOSTCFLAGS=-fcommon`.
+- Nicht getestet: BakaSU, SUSFS, NoMount, defconfig-Zusaetze, Boot auf dem Geraet.

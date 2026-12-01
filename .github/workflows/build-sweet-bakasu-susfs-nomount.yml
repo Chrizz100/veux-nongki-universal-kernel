@@ -55,7 +55,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev build-essential \
-            device-tree-compiler cpio lz4 zip git ccache python3
+            device-tree-compiler cpio lz4 zip git ccache python3 lld
 
       # ---------------------------------------------------------------
       - name: Build-Repo auschecken (Patches)
@@ -89,6 +89,17 @@ jobs:
           git add -A
           git commit -qm "Upstream 4.14.180 -> 4.14.190"
           echo "VERSION nach Patch:"; head -4 Makefile
+
+      # ---------------------------------------------------------------
+      - name: Vendor-Fix gsi (genksyms/MODVERSIONS)
+        working-directory: kernel
+        run: |
+          # genksyms kann 'union __packed X' in Parametern nicht parsen und
+          # verschluckt den CRC von gsi_write_channel_scratch -> Linkfehler.
+          git apply --whitespace=nowarn \
+            ../repo/sweet/patches/0002-gsi-genksyms-packed-params.patch
+          git add -A
+          git commit -qm "gsi: __packed aus Parametertypen (genksyms)"
 
       # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
@@ -172,7 +183,7 @@ jobs:
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
           MAKE_ARGS="-j$(nproc) O=out ARCH=arm64 \
-            CC=$GITHUB_WORKSPACE/clang/bin/clang HOSTCC=gcc HOSTCXX=g++ HOSTCFLAGS=-fcommon \
+            CC=$GITHUB_WORKSPACE/clang/bin/clang LD=ld.lld HOSTCC=gcc HOSTCXX=g++ HOSTCFLAGS=-fcommon \
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
