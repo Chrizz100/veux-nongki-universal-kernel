@@ -222,6 +222,7 @@ jobs:
           # Header (Cmdline, Offsets, OS-Version), Ramdisk und DTB stammen aus der
           # Original-boot.img des Geraets (sweet/boot/), nur der Kernel wird ersetzt.
           # Header v2, kein A/B -> direkt mit 'fastboot flash boot boot.img' flashbar.
+          # --pad-to: auf Partitionsgroesse (128 MiB) aufgefuellt, wie die Original-boot.img.
           IMG=kernel/out/arch/arm64/boot/Image.gz
           test -s "$IMG"
           python3 repo/sweet/boot/mkboot.py pack \
@@ -229,6 +230,7 @@ jobs:
             --kernel "$IMG" \
             --ramdisk repo/sweet/boot/ramdisk.cpio.gz \
             --dtb repo/sweet/boot/dtb.img \
+            --pad-to 134217728 \
             -o boot.img
           sha256sum boot.img | tee boot.img.sha256
           ls -lh boot.img

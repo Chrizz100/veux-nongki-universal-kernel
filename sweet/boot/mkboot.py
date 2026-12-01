@@ -47,6 +47,9 @@ def pack(a):
                       0, p['second_addr'], p['tags_addr'], page, p['header_version'], p['os_version'],
                       p['name'].encode(), cmd, img_id, extra, 0, 0, HDR_SIZE, len(dt), p['dtb_addr'])
     out = pad(hdr, page) + pad(k, page) + pad(r, page) + pad(dt, page)
+    if a.pad_to:
+        assert len(out) <= a.pad_to, f'Image ({len(out)}) groesser als Partition ({a.pad_to})'
+        out += b'\0' * (a.pad_to - len(out))
     open(a.output, 'wb').write(out)
     print(f'{a.output}: {len(out)} Bytes (Kernel {len(k)}, Ramdisk {len(r)}, DTB {len(dt)}), id {img_id[:20].hex()}')
 
@@ -54,6 +57,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd', required=True)
     u = sub.add_parser('unpack'); u.add_argument('image'); u.add_argument('outdir')
     k = sub.add_parser('pack'); k.add_argument('--params', required=True); k.add_argument('--kernel', required=True)
+    k.add_argument('--pad-to', type=int, default=0, help='Datei mit Nullen auf diese Groesse auffuellen (Partitionsgroesse)')
     k.add_argument('--ramdisk', required=True); k.add_argument('--dtb', required=True); k.add_argument('-o', '--output', required=True)
     a = ap.parse_args()
     unpack(a.image, a.outdir) if a.cmd == 'unpack' else pack(a)
