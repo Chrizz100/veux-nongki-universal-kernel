@@ -1,0 +1,71 @@
+---
+name: VEUX SUSFS Port Probe - dry run per lineage (builds and publishes nothing)
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+    - updater-auto-follow-bakasu
+    paths:
+    - .github/workflows/veux-susfs-port-probe.yml
+    - common/scripts/veux_susfs_port.py
+    - common/scripts/veux_auto_follow.py
+    - common/scripts/veux_bakasu_host_hooks.py
+permissions:
+  contents: read
+concurrency:
+  group: veux-susfs-port-probe-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  probe:
+    name: Probe ${{ matrix.kernel }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ['5.4.274', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
+    steps:
+    - name: Checkout exact project
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+        ref: ${{ github.sha }}
+    - name: Install dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+    - name: Unit tests of the conversion
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_susfs_port.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_bakasu_host_hooks.py
+    - name: Fetch BakaSU and the SUSFS 5.4 port (newest published state)
+      shell: bash
+      run: |
+        set -euo pipefail
+        git clone --depth 1 https://github.com/Baka-SU/BakaSU.git "$RUNNER_TEMP/bakasu"
+        git clone --depth 1 https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd.git "$RUNNER_TEMP/port"
+        git -C "$RUNNER_TEMP/bakasu" log -1 --format='BakaSU %H %cs'
+        git -C "$RUNNER_TEMP/port" log -1 --format='Port repo %H %cs'
+    - name: Probe the conversion on ${{ matrix.kernel }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p "$RUNNER_TEMP/reports"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py probe-susfs-port --kernel "${{ matrix.kernel }}" --work "$RUNNER_TEMP/probe/${{ matrix.kernel }}" --bakasu "$RUNNER_TEMP/bakasu" --port-repo "$RUNNER_TEMP/port" --report "$RUNNER_TEMP/reports/${{ matrix.kernel }}.json"
+    - name: Keep the report
+      if: always()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: susfs-port-probe-${{ matrix.kernel }}
+        path: ${{ runner.temp }}/reports/${{ matrix.kernel }}.json
+        if-no-files-found: ignore
+        retention-days: 14

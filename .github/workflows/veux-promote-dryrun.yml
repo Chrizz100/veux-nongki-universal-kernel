@@ -1,0 +1,86 @@
+---
+name: VEUX Promote Dry Run - finish a proof run's six builds the way the updater would, into a local repository
+on:
+  workflow_dispatch: {}
+  push:
+    branches:
+    - updater-auto-follow-bakasu
+    paths:
+    - .github/workflows/veux-promote-dryrun.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: veux-promote-dryrun-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+  PROOF_RUN_ID: '46293338258'
+  DRYRUN_REVISION: '7'
+jobs:
+  dryrun:
+    name: Promote dry run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+    - name: Checkout exact project
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 0  # a local stand-in origin cannot take a shallow push
+        persist-credentials: false
+        ref: 68243096e1142d263224ef1815e51f540eeec037  # the commit the six proof builds were made from; their results name it
+    - name: Install python dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+    - name: Download the six proof builds
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh run download "$PROOF_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'susfs-port-proof-*' --dir "$RUNNER_TEMP/proof"
+        find "$RUNNER_TEMP/proof" -maxdepth 2 -type d | sed "s#$RUNNER_TEMP/##"
+    - name: Arrange the builds like the updater's own directories
+      shell: bash
+      run: |
+        set -euo pipefail
+        for k in 5.4.274 5.4.292 5.4.293 5.4.300 5.4.301 5.4.302; do
+          root="$RUNNER_TEMP/proof/susfs-port-proof-$k"
+          mkdir -p "$RUNNER_TEMP/veux-public/$k" "$RUNNER_TEMP/veux-overlays"
+          cp -a "$root/veux-public/$k/." "$RUNNER_TEMP/veux-public/$k/"
+          cp -a "$root/veux-overlays/$k/$k" "$RUNNER_TEMP/veux-overlays/$k"
+        done
+        ls "$RUNNER_TEMP/veux-public" "$RUNNER_TEMP/veux-overlays"
+    - name: Local origin that stands in for main
+      shell: bash
+      run: |
+        set -euo pipefail
+        git init -q --bare "$RUNNER_TEMP/origin.git"
+        git push -q "file://$RUNNER_TEMP/origin.git" HEAD:refs/heads/main
+        git remote set-url origin "file://$RUNNER_TEMP/origin.git"
+        git checkout -q -B main
+        git status --short | head
+    - name: Resolve the upstreams again
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+    - name: Promote into the local origin
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The builds belong to the proof commit, so this checkout is that commit. The promotion code to
+        # test is the one of the workflow's own commit: take its wrapper from there, outside the tree.
+        mkdir -p "$RUNNER_TEMP/current-scripts"
+        git show "${{ github.sha }}:common/scripts/veux_auto_follow.py" > "$RUNNER_TEMP/current-scripts/veux_auto_follow.py"
+        PYTHONPATH="$PWD/common/scripts" "$RUNNER_TEMP/veux-python/bin/python" -u "$RUNNER_TEMP/current-scripts/veux_auto_follow.py" promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
+    - name: What the promotion would have committed
+      if: always()
+      shell: bash
+      run: |
+        git --git-dir="$RUNNER_TEMP/origin.git" log -2 --format='%h %s' main || true
+        git --git-dir="$RUNNER_TEMP/origin.git" diff --stat main~1 main | tail -25 || true
+        git --git-dir="$RUNNER_TEMP/origin.git" show main:common/contracts/CURRENT_BUILD.json | head -40 || true
