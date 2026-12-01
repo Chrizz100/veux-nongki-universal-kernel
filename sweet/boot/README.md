@@ -1,6 +1,8 @@
-# boot.img statt AnyKernel3
+# boot.img und AnyKernel3-Zip
 
-Der Workflow baut `boot.img` direkt (Schritt "boot.img erzeugen"):
+Der Workflow baut **beides**: `boot.img` (Schritt "boot.img erzeugen") und zusaetzlich ein
+AnyKernel3-Zip (Schritt "AnyKernel3-Zip packen", flashbar aus dem Recovery; behaelt Cmdline, Ramdisk
+und DTB der installierten Boot-Partition). `boot.img` nutzt:
 
 - `params.json`: Header-Werte aus der Original-`boot.img` des Geraets (Header v2, Page 4096,
   Kernel 0x8000, Ramdisk 0x1000000, Tags 0x100, DTB 0x1f00000, OS 13.0.0 / 2023-11, Cmdline).
