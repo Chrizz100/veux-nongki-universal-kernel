@@ -1,0 +1,8 @@
+{
+  "5.4.274": {
+    "resukisu": 35157,
+    "uapi": 4,
+    "susfs": "2.3.0",
+    "note": "Real VEUX hardware: flashed and booted (README, 'Validation status'). Add or change an entry only after a real flash and boot of exactly this combination."
+  }
+}

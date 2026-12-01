@@ -12,7 +12,8 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 
 concurrency:
-  group: veux-v4-daily-upstream-candidate-main
+  # Same group as the full build: both write to main, and a full build refuses to promote over a moved main.
+  group: veux-all-in-one-publish-main
   cancel-in-progress: false
 
 jobs:

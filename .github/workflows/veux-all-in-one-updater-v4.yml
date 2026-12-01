@@ -2,6 +2,9 @@
 name: VEUX All-in-One Updater V4 - Publish and update sources
 on:
   workflow_dispatch: {}
+  schedule:
+  # Sunday night: 02:23 in winter, 03:23 in summer (Berlin). Builds only when an upstream moved.
+  - cron: '23 1 * * 0'
 permissions:
   contents: write
 concurrency:
@@ -10,8 +13,29 @@ concurrency:
 env:
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
+  news:
+    name: Did an upstream move since the last build?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.news.outputs.build }}
+    steps:
+    - name: Checkout exact project
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+        ref: ${{ github.sha }}
+    - name: Compare the upstreams with the last build
+      id: news
+      shell: bash
+      run: python3 common/scripts/veux_upstream_news.py
   update:
     name: Build, publish each kernel, update validated sources
+    needs: news
+    if: needs.news.outputs.build == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -160,6 +184,22 @@ jobs:
         export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
         export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_HEADER"
         "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
+    - name: Update README labels
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        # The promotion above committed and pushed CURRENT_BUILD.json; the README labels follow from it.
+        python3 common/scripts/veux_readme_labels.py
+        if git diff --quiet -- README.md; then exit 0; fi
+        AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+        echo "::add-mask::$AUTH_HEADER"
+        export GIT_CONFIG_COUNT=1
+        export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+        export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_HEADER"
+        git -c 'user.name=github-actions[bot]' -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' commit -m 'docs: update README labels from CURRENT_BUILD [skip ci]' -- README.md
+        git push origin HEAD:refs/heads/main
     - name: Show what failed
       if: failure()
       shell: bash
