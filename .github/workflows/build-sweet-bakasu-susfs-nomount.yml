@@ -188,6 +188,10 @@ jobs:
             echo 'CONFIG_CMDLINE="ramoops_memreserve=4M cgroup_disable=pressure"'
             echo '# CONFIG_ANDROID_LOW_MEMORY_KILLER is not set'
             echo "CONFIG_ZRAM_WRITEBACK=y"
+            # Kernel-Release exakt wie in der ROM (4.14.190-perf-g7da93debc0ee): externe
+            # Vendor-Module (z.B. WLAN) werden bei abweichendem vermagic abgelehnt.
+            echo 'CONFIG_LOCALVERSION="-perf-g7da93debc0ee"'
+            echo '# CONFIG_LOCALVERSION_AUTO is not set'
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 
@@ -207,7 +211,7 @@ jobs:
             CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
             "HOSTCFLAGS=-fcommon -std=gnu11"
             CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu-
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- LOCALVERSION=)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
           if [ "${{ inputs.do_upstream }}" != "true" ]; then
             MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
@@ -234,6 +238,14 @@ jobs:
             -o boot.img
           sha256sum boot.img | tee boot.img.sha256
           ls -lh boot.img
+
+      # ---------------------------------------------------------------
+      - name: boot.img pruefen (statisch)
+        run: |
+          # Struktur, Kernel-Layout, vermagic, Treiber fuer den Geraetebaum, Ramdisk, DTB
+          # gegen die Referenz aus der Original-boot.img. Bei FAIL bricht der Lauf ab.
+          python3 repo/sweet/boot/boot_audit.py check boot.img \
+            --reference repo/sweet/boot/rom-reference.json | tee boot-audit.txt
 
       # ---------------------------------------------------------------
       - name: AnyKernel3-Zip packen
@@ -283,6 +295,7 @@ jobs:
           path: |
             boot.img
             boot.img.sha256
+            boot-audit.txt
             *.zip
             kernel/out/arch/arm64/boot/Image*
             build.log
