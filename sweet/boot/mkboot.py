@@ -31,6 +31,33 @@ def unpack(path, outdir):
     json.dump(params, open(f'{outdir}/params.json', 'w'), indent=2)
     print('entpackt:', params)
 
+def add_avb_footer(img, template, part_size):
+    """Unsigniertes AVB-Footer wie im Original: vbmeta direkt hinter dem Image,
+    Hash-Descriptor mit gleichem Salt und neuem SHA-256, Footer in den letzten 64 Bytes."""
+    mg, vmaj, vmin, _orig, vboff, vbsz = struct.unpack_from('>4sIIQQQ', template, len(template) - 64)
+    assert mg == b'AVBf', 'Vorlage hat keinen AVB-Footer'
+    vb = bytearray(template[vboff:vboff + vbsz])
+    magic, _a, _b, auth_sz, aux_sz, alg = struct.unpack_from('>4sIIQQI', vb, 0)
+    assert magic == b'AVB0' and alg == 0 and auth_sz == 0, 'nur unsignierte vbmeta (Algorithmus NONE) unterstuetzt'
+    desc_off, desc_sz = struct.unpack_from('>QQ', vb, 32 + 8 * 8)
+    base = 256 + auth_sz + desc_off; p = base; done = False
+    while p < base + desc_sz:
+        tag, nb = struct.unpack_from('>QQ', vb, p)
+        if tag == 2:  # Hash-Descriptor
+            pnl, sl, dl, _fl = struct.unpack_from('>IIII', vb, p + 56)
+            q = p + 16 + 8 + 32 + 16 + 60
+            salt = bytes(vb[q + pnl:q + pnl + sl])
+            struct.pack_into('>Q', vb, p + 16, len(img))
+            vb[q + pnl + sl:q + pnl + sl + dl] = hashlib.sha256(salt + img).digest()
+            done = True
+        p += (16 + nb + 7) & ~7
+    assert done, 'kein Hash-Descriptor in der Vorlage'
+    out = img + bytes(vb)
+    assert len(out) + 64 <= part_size
+    out += b'\0' * (part_size - 64 - len(out))
+    out += struct.pack('>4sIIQQQ', b'AVBf', vmaj, vmin, len(img), len(img), vbsz) + b'\0' * 28
+    return out
+
 def pack(a):
     p = json.load(open(a.params))
     k, r, dt = (open(x, 'rb').read() for x in (a.kernel, a.ramdisk, a.dtb))
@@ -47,7 +74,10 @@ def pack(a):
                       0, p['second_addr'], p['tags_addr'], page, p['header_version'], p['os_version'],
                       p['name'].encode(), cmd, img_id, extra, 0, 0, HDR_SIZE, len(dt), p['dtb_addr'])
     out = pad(hdr, page) + pad(k, page) + pad(r, page) + pad(dt, page)
-    if a.pad_to:
+    if getattr(a, 'avb_footer_from', None):
+        assert a.pad_to, '--avb-footer-from braucht --pad-to (Partitionsgroesse)'
+        out = add_avb_footer(out, open(a.avb_footer_from, 'rb').read(), a.pad_to)
+    elif a.pad_to:
         assert len(out) <= a.pad_to, f'Image ({len(out)}) groesser als Partition ({a.pad_to})'
         out += b'\0' * (a.pad_to - len(out))
     open(a.output, 'wb').write(out)
@@ -57,6 +87,7 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd', required=True)
     u = sub.add_parser('unpack'); u.add_argument('image'); u.add_argument('outdir')
     k = sub.add_parser('pack'); k.add_argument('--params', required=True); k.add_argument('--kernel', required=True)
+    k.add_argument('--avb-footer-from', help='AVB-Footer (unsigniert) nach Vorlage dieser boot.img neu erzeugen; braucht --pad-to')
     k.add_argument('--pad-to', type=int, default=0, help='Datei mit Nullen auf diese Groesse auffuellen (Partitionsgroesse)')
     k.add_argument('--ramdisk', required=True); k.add_argument('--dtb', required=True); k.add_argument('-o', '--output', required=True)
     a = ap.parse_args()
