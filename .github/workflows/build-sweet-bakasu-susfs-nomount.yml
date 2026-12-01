@@ -24,6 +24,18 @@ on:
         description: "Kernel auf 4.14.190 upstreamen"
         type: boolean
         default: true
+      with_bakasu:
+        description: "BakaSU (KernelSU) einbauen"
+        type: boolean
+        default: true
+      with_susfs:
+        description: "SUSFS einbauen (braucht BakaSU, sonst wirkungslos)"
+        type: boolean
+        default: true
+      with_nomount:
+        description: "NoMount einbauen"
+        type: boolean
+        default: true
 
 env:
   # --- Quellen ---
@@ -113,6 +125,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: BakaSU einbinden
+        if: ${{ inputs.with_bakasu }}
         working-directory: kernel
         run: |
           set -e
@@ -125,6 +138,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS v2.3.00 (4.14) einbinden
+        if: ${{ inputs.with_susfs }}
         working-directory: kernel
         run: |
           set -e
@@ -154,6 +168,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
+        if: ${{ inputs.with_nomount }}
         working-directory: kernel
         run: |
           set -e
@@ -170,20 +185,26 @@ jobs:
           set -e
           CFG="arch/arm64/configs/${DEFCONFIG}"
           {
-            echo "CONFIG_KSU=y"
-            echo "CONFIG_KALLSYMS=y"
-            echo "CONFIG_KALLSYMS_ALL=y"
-            echo "CONFIG_KSU_SUSFS=y"
-            echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
-            echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
-            echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
-            echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
-            echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
-            echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
-            echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
-            echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
-            echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
-            echo "CONFIG_NOMOUNT=y"
+            if [ "${{ inputs.with_bakasu }}" = "true" ]; then
+              echo "CONFIG_KSU=y"
+              echo "CONFIG_KALLSYMS=y"
+              echo "CONFIG_KALLSYMS_ALL=y"
+            fi
+            if [ "${{ inputs.with_susfs }}" = "true" ]; then
+              echo "CONFIG_KSU_SUSFS=y"
+              echo "CONFIG_KSU_SUSFS_SUS_PATH=y"
+              echo "CONFIG_KSU_SUSFS_SUS_MOUNT=y"
+              echo "CONFIG_KSU_SUSFS_SUS_KSTAT=y"
+              echo "CONFIG_KSU_SUSFS_SPOOF_UNAME=y"
+              echo "CONFIG_KSU_SUSFS_ENABLE_LOG=y"
+              echo "CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS=y"
+              echo "CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y"
+              echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
+              echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
+            fi
+            if [ "${{ inputs.with_nomount }}" = "true" ]; then
+              echo "CONFIG_NOMOUNT=y"
+            fi
             # Abgleich mit der Config des Android-13-ROM-Kernels (aus boot.img gelesen):
             echo 'CONFIG_CMDLINE="ramoops_memreserve=4M cgroup_disable=pressure"'
             echo '# CONFIG_ANDROID_LOW_MEMORY_KILLER is not set'
@@ -237,6 +258,7 @@ jobs:
             --pad-to 134217728 \
             -o boot.img
           sha256sum boot.img | tee boot.img.sha256
+          echo "upstream=${{ inputs.do_upstream }} bakasu=${{ inputs.with_bakasu }} susfs=${{ inputs.with_susfs }} nomount=${{ inputs.with_nomount }} bakasu_ref=${{ inputs.bakasu_ref }}" | tee build-options.txt
           ls -lh boot.img
 
       # ---------------------------------------------------------------
@@ -296,6 +318,7 @@ jobs:
             boot.img
             boot.img.sha256
             boot-audit.txt
+            build-options.txt
             *.zip
             kernel/out/arch/arm64/boot/Image*
             build.log
