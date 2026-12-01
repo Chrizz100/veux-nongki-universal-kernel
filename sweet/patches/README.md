@@ -59,3 +59,13 @@ Verwendungen, nicht an den Definitionen. Der unveraenderte Tree hat denselben Fe
 - Aus der ROM-Config uebernommen: `CONFIG_CMDLINE` mit `cgroup_disable=pressure`,
   Kernel-LMK aus, `ZRAM_WRITEBACK=y`. Nicht in den oeffentlichen Quellen vorhanden
   (MIUI 14): `SF_BINDER`, `MILLET`, `MIHW`, `MI_RECLAIM`, `UFSHPB`, `UFSTW`.
+
+## 0003-arm64-lds-rtic-bss-in-bss.patch (Ursache des Bootloops)
+
+Im Linkerskript `arch/arm64/kernel/vmlinux.lds.S` stand `RTIC_BSS` in einem zweiten
+`.bss`-Ausgabeabschnitt hinter `_end`. GNU ld (mit dem Xiaomi den ROM-Kernel baut) fuegt
+gleichnamige Ausgabeabschnitte zusammen, `ld.lld` nicht. Mit lld lag `.bss.rtic`
+(u.a. `selinux_enforcing_boot`) **hinter `_end`**: ausserhalb des Kernel-Images, nicht
+reserviert, nicht genullt. Ergebnis: Bootloop, auch ohne BakaSU/SUSFS/NoMount.
+Der Patch legt `.bss.rtic` innerhalb von `__bss_start..__bss_stop` ab. `boot_audit.py`
+prueft das jetzt anhand der `System.map` (Check "Linker-Layout").

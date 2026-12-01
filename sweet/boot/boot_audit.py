@@ -106,6 +106,19 @@ def check(a):
     blobs = split_dtbs(h['dtb']); soc = [b for b in blobs if b'qcom,sdmmagpie' in b]
     r('PASS' if len(blobs) == ref['dtb_count'] and soc else 'FAIL', 'DTB', f'{len(blobs)} Geraetebaeume, davon {len(soc)} sdmmagpie (sweet)')
     r('PASS' if hashlib.sha256(h['dtb']).hexdigest() == ref['dtb_sha256'] else 'WARN', 'DTB-Hash', 'identisch zum Original' if hashlib.sha256(h['dtb']).hexdigest() == ref['dtb_sha256'] else 'weicht vom Original ab')
+    if getattr(a, 'system_map', None):
+        sm = {}
+        for line in open(a.system_map):
+            parts = line.split()
+            if len(parts) == 3: sm[parts[2]] = int(parts[0], 16)
+        need = ('__bss_start', '__bss_stop', '_end')
+        if all(x in sm for x in need):
+            rs, re_ = sm.get('__bss_rtic_start'), sm.get('__bss_rtic_end')
+            ok = sm['__bss_start'] <= sm['__bss_stop'] <= sm['_end'] and (rs is None or (sm['__bss_start'] <= rs and re_ <= sm['__bss_stop']))
+            r('PASS' if ok else 'FAIL', 'Linker-Layout', 'BSS inkl. .bss.rtic liegt innerhalb __bss_start..__bss_stop, vor _end' if ok else
+              f"Daten ausserhalb des Kernel-Images: __bss_rtic {hex(rs or 0)}..{hex(re_ or 0)}, __bss_stop {hex(sm['__bss_stop'])}, _end {hex(sm['_end'])} -> Bootloop-Gefahr")
+        else:
+            r('FAIL', 'Linker-Layout', 'System.map unvollstaendig')
     w = max(len(n) for _, n, _ in res)
     for lv, n, m in res: print(f'{lv:4}  {n:<{w}}  {m}')
     f = sum(1 for lv, _, _ in res if lv == 'FAIL'); wn = sum(1 for lv, _, _ in res if lv == 'WARN')
@@ -116,4 +129,5 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser(); sub = ap.add_subparsers(dest='cmd', required=True)
     m = sub.add_parser('make-reference'); m.add_argument('image'); m.add_argument('-o', '--output', required=True)
     c = sub.add_parser('check'); c.add_argument('image'); c.add_argument('--reference', required=True)
+    c.add_argument('--system-map', help='System.map des Kernels: prueft, dass alle BSS-Daten (inkl. .bss.rtic) vor _end liegen')
     a = ap.parse_args(); sys.exit(check(a) if a.cmd == 'check' else make_reference(a) or 0)

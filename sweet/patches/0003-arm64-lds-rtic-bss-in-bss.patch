@@ -1,0 +1,38 @@
+diff --git a/arch/arm64/kernel/vmlinux.lds.S b/arch/arm64/kernel/vmlinux.lds.S
+index 796d8c55b..e5eeea3cb 100644
+--- a/arch/arm64/kernel/vmlinux.lds.S
++++ b/arch/arm64/kernel/vmlinux.lds.S
+@@ -229,7 +229,22 @@ SECTIONS
+ 	__pecoff_data_rawsize = ABSOLUTE(. - __initdata_begin);
+ 	_edata = .;
+ 
+-	BSS_SECTION(0, 0, 0)
++	/*
++	 * BSS einschliesslich der RTIC-Daten (.bss.rtic, u.a. selinux_enforcing).
++	 * Frueher stand RTIC_BSS in einem zweiten ".bss"-Abschnitt hinter _end.
++	 * GNU ld fuegt gleichnamige Ausgabeabschnitte zusammen, ld.lld nicht:
++	 * dort landete .bss.rtic ausserhalb des Kernel-Images (nicht reserviert,
++	 * nicht genullt). Hier liegt es innerhalb von __bss_start..__bss_stop.
++	 */
++	. = ALIGN(0);
++	VMLINUX_SYMBOL(__bss_start) = .;
++	SBSS(0)
++	BSS(0)
++	.bss.rtic : {
++		RTIC_BSS
++	}
++	. = ALIGN(0);
++	VMLINUX_SYMBOL(__bss_stop) = .;
+ 
+ 	. = ALIGN(PAGE_SIZE);
+ 	idmap_pg_dir = .;
+@@ -254,9 +269,6 @@ SECTIONS
+ 
+ 	HEAD_SYMBOLS
+ 
+-	.bss : {			/* bss segment		*/
+-         RTIC_BSS
+-	}
+ }
+ 
+ /*

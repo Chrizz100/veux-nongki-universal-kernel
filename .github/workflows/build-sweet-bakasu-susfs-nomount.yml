@@ -118,6 +118,18 @@ jobs:
           git commit -qm "gsi: __packed aus Parametertypen (genksyms)"
 
       # ---------------------------------------------------------------
+      - name: Linker-Fix .bss.rtic (Bootloop mit ld.lld)
+        working-directory: kernel
+        run: |
+          # RTIC_BSS stand in einem zweiten ".bss"-Abschnitt hinter _end. GNU ld fuegt
+          # ihn mit dem ersten zusammen, ld.lld nicht: .bss.rtic (selinux_enforcing_boot)
+          # lag ausserhalb des Kernel-Images -> Bootloop. Jetzt innerhalb des BSS.
+          git apply --whitespace=nowarn \
+            ../repo/sweet/patches/0003-arm64-lds-rtic-bss-in-bss.patch
+          git add -A
+          git commit -qm "arm64: .bss.rtic innerhalb des BSS (ld.lld)"
+
+      # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
         run: |
           git clone --depth=1 "$CLANG_REPO" clang
@@ -267,7 +279,8 @@ jobs:
           # Struktur, Kernel-Layout, vermagic, Treiber fuer den Geraetebaum, Ramdisk, DTB
           # gegen die Referenz aus der Original-boot.img. Bei FAIL bricht der Lauf ab.
           python3 repo/sweet/boot/boot_audit.py check boot.img \
-            --reference repo/sweet/boot/rom-reference.json | tee boot-audit.txt
+            --reference repo/sweet/boot/rom-reference.json \
+            --system-map kernel/out/System.map | tee boot-audit.txt
 
       # ---------------------------------------------------------------
       - name: AnyKernel3-Zip packen
