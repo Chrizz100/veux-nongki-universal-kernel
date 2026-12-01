@@ -2,7 +2,7 @@ name: Build sweet (BakaSU + SUSFS + NoMount)
 
 # Redmi Note 10 Pro (sweet / sweetin)
 # Basis: offizielles Xiaomi sweet-r-oss (Kernel 4.14.180), Upstream -> 4.14.190
-# Root: BakaSU  |  Root-Hiding: SUSFS v2.4.0 (4.14-Backport)  |  Module: NoMount (built-in)
+# Root: BakaSU  |  Root-Hiding: SUSFS v2.3.00 (4.14-Backport)  |  Module: NoMount (built-in)
 #
 # Upstream: vorgefertigter Patch aus sweet/patches/ (siehe README dort).
 # Hinweis: Das ist ein Erst-Entwurf. Kernel-Builds mit so vielen Patches laufen
@@ -35,8 +35,10 @@ env:
   ARCH: arm64
   # Toolchain (proton-clang: clang 13 + aarch64/arm32 GCC, klassisch fuer sm6150/4.14)
   CLANG_REPO: https://github.com/kdrag0n/proton-clang
-  # SUSFS-Backport-Patches (enthaelt susfs_patch_to_4.14.patch = SUSFS v2.4.0)
+  # SUSFS-Backport-Patches (enthaelt susfs_patch_to_4.14.patch = SUSFS v2.3.00)
   SUSFS_REPO: https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd.git
+  # Gepinnt (Patch-Version 2.3.00); das Repo aendert sich laufend
+  SUSFS_COMMIT: 3bffd48aac83d280856740ca07f0cf972f78d12d
   # NoMount
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   # AnyKernel3 zum Verpacken
@@ -120,11 +122,14 @@ jobs:
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
 
       # ---------------------------------------------------------------
-      - name: SUSFS v2.4.0 (4.14) einbinden
+      - name: SUSFS v2.3.00 (4.14) einbinden
         working-directory: kernel
         run: |
           set -e
-          git clone --depth=1 "$SUSFS_REPO" ../susfs
+          mkdir ../susfs && git -C ../susfs init -q
+          git -C ../susfs remote add origin "$SUSFS_REPO"
+          git -C ../susfs fetch -q --depth=1 origin "$SUSFS_COMMIT"
+          git -C ../susfs checkout -q FETCH_HEAD
           # 1) Hook-Aufrufe in die Kernelquellen schreiben (Inline-Hook-Modus).
           cp ../susfs/Patches/susfs_inline_hook_patches.sh .
           bash susfs_inline_hook_patches.sh
@@ -136,6 +141,14 @@ jobs:
             find . -name '*.rej'
             exit 1
           fi
+          # 3) Anpassung an 4.14.190/Xiaomi: der SUSFS-Patch ist fuer ein neueres 4.14.x
+          #    geschrieben und nutzt inotify_mark_user_mask(), das es hier nicht gibt.
+          #    Ausserdem darf nach dem Label keine Deklaration folgen.
+          sed -i 's/inotify_mark_user_mask(mark)/(mark->mask \& IN_ALL_EVENTS)/g; s/^orig_flow:$/orig_flow:;/' fs/notify/fdinfo.c
+          if grep -q inotify_mark_user_mask fs/notify/fdinfo.c || ! grep -q '^orig_flow:;' fs/notify/fdinfo.c; then
+            echo "::error::fdinfo.c-Anpassung hat nicht gegriffen"; exit 1
+          fi
+          if find . -name '*.rej' | grep -q .; then find . -name '*.rej'; exit 1; fi
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
@@ -182,17 +195,19 @@ jobs:
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
-          MAKE_ARGS="-j$(nproc) O=out ARCH=arm64 \
-            CC=$GITHUB_WORKSPACE/clang/bin/clang LD=ld.lld HOSTCC=gcc HOSTCXX=g++ HOSTCFLAGS=-fcommon \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          # -std=gnu11: der GCC des Runners nutzt gnu23, dort ist 'constexpr' ein
+          # Schluesselwort und scripts/unifdef.c bricht ab.
+          MAKE_ARGS=(-j"$(nproc)" O=out ARCH=arm64
+            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
+            "HOSTCFLAGS=-fcommon -std=gnu11"
+            CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
           if [ "${{ inputs.do_upstream }}" != "true" ]; then
-            MAKE_ARGS="$MAKE_ARGS GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-"
+            MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
-          make $MAKE_ARGS "$DEFCONFIG"
-          make $MAKE_ARGS 2>&1 | tee ../build.log
+          make "${MAKE_ARGS[@]}" "$DEFCONFIG"
+          make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
 
       # ---------------------------------------------------------------
