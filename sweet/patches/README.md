@@ -48,3 +48,14 @@ Verwendungen, nicht an den Definitionen. Der unveraenderte Tree hat denselben Fe
   an `relocation truncated ... against .bss.rtic` (SELinux/RTIC), lld nicht.
 - `CC` explizit auf Proton-clang setzen; Host-Tools mit `HOSTCC=gcc HOSTCFLAGS=-fcommon`.
 - Nicht getestet: BakaSU, SUSFS, NoMount, defconfig-Zusaetze, Boot auf dem Geraet.
+
+## Abgleich mit der Geraete-ROM (boot.img, Android 13, Kernel 4.14.190)
+
+- Touch: `vendor.panel.touch_vendor = 2` = Goodix GT9896. `sweet-r-oss` bringt den Treiber `gt9896`
+  mit (gleiche DT-Kennung `goodix,gt9896` wie der K6-Treiber der ROM). Branch `sweet_k6a-r-oss` ist
+  ein anderes Geraet (Redmi Note 12 Pro) und wird nicht verwendet.
+- Boot-Image: Header v2, kein A/B, Boot-Partition `/dev/block/bootdevice/by-name/boot`,
+  DTB-Bereich getrennt (Basis-DTBs), Geraete-Overlay liegt in der dtbo-Partition.
+- Aus der ROM-Config uebernommen: `CONFIG_CMDLINE` mit `cgroup_disable=pressure`,
+  Kernel-LMK aus, `ZRAM_WRITEBACK=y`. Nicht in den oeffentlichen Quellen vorhanden
+  (MIUI 14): `SF_BINDER`, `MILLET`, `MIHW`, `MI_RECLAIM`, `UFSHPB`, `UFSTW`.
