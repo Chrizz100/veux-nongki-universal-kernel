@@ -4,8 +4,7 @@ on:
   workflow_dispatch: {}
   push:
     branches:
-    - updater-auto-follow-bakasu
-    - port-skip-reject-files
+    - diag-292-repeat
     paths:
     - .github/workflows/veux-susfs-port-proof.yml
 permissions:
@@ -15,16 +14,17 @@ concurrency:
   cancel-in-progress: true
 env:
   PYTHONDONTWRITEBYTECODE: '1'
-  PROOF_REVISION: '10'
+  PROOF_REVISION: 'diag1'
 jobs:
   proof:
-    name: Proof ${{ matrix.kernel }}
+    name: Proof ${{ matrix.kernel }} #${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
       fail-fast: false
       matrix:
-        kernel: ['5.4.274', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
+        kernel: ['5.4.292']
+        rep: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
     - name: Checkout exact project
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -83,7 +83,7 @@ jobs:
       if: always()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: susfs-port-proof-${{ matrix.kernel }}
+        name: susfs-port-proof-${{ matrix.kernel }}-${{ matrix.rep }}
         path: |
           ${{ runner.temp }}/veux-public/${{ matrix.kernel }}/
           ${{ runner.temp }}/veux-builds/${{ matrix.kernel }}/*.json
