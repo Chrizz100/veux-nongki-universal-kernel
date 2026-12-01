@@ -413,6 +413,66 @@ def install_git_retry(attempts=4, pause=5.0):
     return run
 
 
+CUT_OFF = re.compile(
+    r"unexpected end of file|Unexpected EOF|early EOF|curl: \((?:18|28|35|52|55|56|92)\)|"
+    r"Connection (?:reset|timed out)|transfer closed|Could not resolve host|"
+    r"The requested URL returned error: (?:429|5\d\d)|SSL_ERROR", re.I)
+FAILED_SOURCE_LOG = re.compile(r"BLOCKED: source step failed: .*?log=(\S+)")
+
+
+class Tee:
+    """Pass stderr through while keeping a copy of what was written."""
+
+    def __init__(self, stream):
+        self.stream, self.text = stream, []
+
+    def write(self, data):
+        self.text.append(data)
+        return self.stream.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def run_worker(device, attempts=3, pause=20.0):
+    """Run the device worker; start it again when a source step failed on a cut-off download.
+
+    The frozen source workflow downloads toolchains (a 300 MB clang archive) inside its own steps, and
+    nothing retries them: one dropped connection ends the whole update. Only a failed *source step* whose
+    own log shows a truncated or interrupted transfer is repeated, from a clean work and output directory;
+    compile errors, patch conflicts and every other failure end the run at once. The failed attempt's
+    diagnostics stay next to the new ones as <kernel>.attemptN.
+    """
+    import time
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--kernel")
+    parser.add_argument("--work", type=Path)
+    parser.add_argument("--public", type=Path)
+    known, _ = parser.parse_known_args(sys.argv[2:])
+    status = 1
+    for attempt in range(1, attempts + 1):
+        real, tee = sys.stderr, Tee(sys.stderr)
+        sys.stderr = tee
+        try:
+            status = device.main()
+        finally:
+            sys.stderr = real
+        if status == 0 or attempt == attempts:
+            return status
+        failed = FAILED_SOURCE_LOG.search("".join(tee.text))
+        diag = known.work.parent / "diagnostics" / known.kernel
+        log = diag / Path(failed.group(1)).name if failed else None
+        if log is None or not log.is_file() or not CUT_OFF.search(log.read_text(errors="replace")[-300_000:]):
+            return status
+        print(f"RETRY worker {known.kernel}: a download in {log.name} was cut off "
+              f"(attempt {attempt} of {attempts})", flush=True)
+        diag.rename(diag.with_name(f"{known.kernel}.attempt{attempt}"))
+        shutil.rmtree(known.public, ignore_errors=True)
+        shutil.rmtree(known.work, ignore_errors=True)
+        time.sleep(pause)
+    return status
+
+
 ERROR_AT = re.compile(r"^(/[^:\n]+):(\d+):\d+: (?:fatal )?error:", re.M)
 
 
@@ -491,7 +551,7 @@ def main():
         device = install_host_hooks()
         install_failure_sources(device)
         sys.argv = ["veux_release_device.py", *sys.argv[1:]]
-        return device.main()
+        return run_worker(device)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("resolve")

@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Automatic upstream following: UAPI extension rule, SUSFS topology verdict, report."""
+import contextlib
+import io
 import os
+import sys
+import types
 from pathlib import Path
 import shutil
 import subprocess
@@ -256,9 +260,74 @@ class SusfsPortWiringTests(unittest.TestCase):
         source = Path(a.__file__).read_text()
         worker = source.index('sys.argv[1] == "worker"')
         order = [source.index(name, worker) for name in ("install_susfs_port()\n", "install_bakasu_normalizer()\n",
-                                                         "device = install_host_hooks()", "return device.main()")]
+                                                         "device = install_host_hooks()", "return run_worker(device)")]
         self.assertEqual(order, sorted(order))
         self.assertGreater(source.index("def main"), source.index("def install_susfs_port"))
+
+
+class RunWorkerTests(unittest.TestCase):
+    """A worker that failed on a cut-off download is started again; every other failure ends the run."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.builds = Path(self._tmp.name, "veux-builds")
+        self.work = self.builds / "5.4.292"
+        self.public = Path(self._tmp.name, "public", "5.4.292")
+        argv = ["veux_release_device.py", "worker", "--kernel", "5.4.292", "--bundle", "b", "--work", str(self.work),
+                "--public", str(self.public), "--overlays", "o"]
+        patcher = mock.patch.object(a.sys, "argv", argv)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def device(self, outcomes):
+        """A device whose main() leaves the diagnostics a failed worker leaves, one outcome per call."""
+        calls = []
+        diag = self.builds / "diagnostics" / "5.4.292"
+
+        def main():
+            calls.append(1)
+            self.assertFalse(self.work.exists() or self.public.exists(), "each attempt starts clean")
+            self.work.mkdir(parents=True)
+            self.public.mkdir(parents=True)
+            kind = outcomes[len(calls) - 1]
+            if kind == "ok":
+                return 0
+            diag.mkdir(parents=True, exist_ok=True)
+            (diag / "source-6.log").write_text(kind)
+            print(f"BLOCKED: source step failed: Compile; log={self.work}/source-6.log", file=sys.stderr)
+            shutil.rmtree(self.work)
+            return 1
+        return types.SimpleNamespace(main=main), calls
+
+    def run_worker(self, outcomes, attempts=3):
+        device, calls = self.device(outcomes)
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            status = a.run_worker(device, attempts=attempts, pause=0)
+        return status, len(calls)
+
+    CUT = "100 298M\ngzip: stdin: unexpected end of file\ntar: Unexpected EOF in archive\n"
+
+    def test_a_cut_off_download_is_repeated_and_the_first_diagnostics_are_kept(self):
+        self.assertEqual(self.run_worker([self.CUT, "ok"]), (0, 2))
+        kept = self.builds / "diagnostics" / "5.4.292.attempt1" / "source-6.log"
+        self.assertEqual(kept.read_text(), self.CUT)
+        self.assertFalse((self.builds / "diagnostics" / "5.4.292").exists())
+
+    def test_a_real_compile_error_is_not_repeated(self):
+        self.assertEqual(self.run_worker(["fs/open.c:9:1: error: expected ';'\nmake: *** [Makefile] Error 2\n", "ok"]), (1, 1))
+
+    def test_repeating_stops_after_the_attempt_limit(self):
+        self.assertEqual(self.run_worker([self.CUT, self.CUT, self.CUT, "ok"]), (1, 3))
+        self.assertTrue((self.builds / "diagnostics" / "5.4.292.attempt2").is_dir())
+
+    def test_success_runs_once(self):
+        self.assertEqual(self.run_worker(["ok"]), (0, 1))
+
+    def test_stderr_is_restored_afterwards(self):
+        before = sys.stderr
+        self.run_worker([self.CUT, "ok"])
+        self.assertIs(sys.stderr, before)
 
 
 class PromoteWiringTests(unittest.TestCase):

@@ -160,6 +160,21 @@ jobs:
         export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
         export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH_HEADER"
         "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py promote --bundle "$RUNNER_TEMP/veux-targets" --artifacts "$RUNNER_TEMP/veux-public" --overlays "$RUNNER_TEMP/veux-overlays" --output "$RUNNER_TEMP/veux-promotion"
+    - name: Show what failed
+      if: failure()
+      shell: bash
+      run: |
+        # The full logs only travel in the diagnostics artifact; print the part that names the cause here.
+        for log in "$RUNNER_TEMP"/veux-builds/diagnostics/*/*.log; do
+          [ -f "$log" ] || continue
+          echo "== $log: $(wc -l < "$log") lines"
+          echo "== first errors"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*|fatal:|curl:|Could not" "$log" || true
+          echo "== tail"; tail -n 25 "$log"
+        done
+        for x in "$RUNNER_TEMP"/veux-builds/diagnostics/*/failed-sources/*.excerpt.txt; do
+          [ -f "$x" ] || continue
+          echo "== source behind the first error: $x"; head -n 100 "$x"
+        done
     - name: Publish failure diagnostics
       if: failure()
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
