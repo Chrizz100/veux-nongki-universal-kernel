@@ -154,7 +154,13 @@ jobs:
         run: |
           set -e
           CFG="arch/arm64/configs/${DEFCONFIG}"
+          # Stock-Layout: boot.img (Header v2) hat die DTBs in einem eigenen
+          # dtb-Abschnitt, der Stock-Kernel ist ein reines Image.gz OHNE
+          # angehaengte DTBs. Die DTBs aus sweet-r-oss (Android R) duerfen
+          # deshalb NICHT an unseren Kernel angehaengt werden.
+          sed -i '/^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE/d' "$CFG"
           {
+            echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set"
             echo "CONFIG_KSU=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
@@ -203,13 +209,17 @@ jobs:
           git clone --depth=1 "$AK3_REPO" ../AnyKernel3
           cd ../AnyKernel3
           rm -rf .git modules patch ramdisk
-          # Kernel-Image einlegen (4.14 sweet nutzt Image.gz-dtb falls vorhanden)
-          IMG=../kernel/out/arch/arm64/boot/Image.gz-dtb
-          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image.gz
-          [ -f "$IMG" ] || IMG=../kernel/out/arch/arm64/boot/Image
+          # Kernel-Image einlegen: wie Stock ein reines Image.gz (ohne DTBs).
+          # DTBs bleiben die aus dem vorhandenen boot.img (Header-v2-dtb-Abschnitt),
+          # die dtbo-Partition wird NICHT angefasst (kein dtbo.img im Zip).
+          IMG=../kernel/out/arch/arm64/boot/Image.gz
+          [ -f "$IMG" ] || { echo "::error::Image.gz fehlt"; ls -l ../kernel/out/arch/arm64/boot/; exit 1; }
+          [ ! -f ../kernel/out/arch/arm64/boot/Image.gz-dtb ] || { echo "::error::Image.gz-dtb entstanden - Stock hat keine angehaengten DTBs"; exit 1; }
+          gzip -t "$IMG"
+          # Pruefung: gzip-Strom muss das ganze File sein (nichts angehaengt, z.B. DTBs)
+          python3 -I -c "import zlib,sys; d=zlib.decompressobj(31); d.decompress(open(sys.argv[1],'rb').read()); sys.exit(1 if d.unused_data else 0)" "$IMG" || { echo "::error::Image.gz hat angehaengte Daten (DTB?)"; exit 1; }
           cp "$IMG" ./
-          # dtbo falls erzeugt
-          cp ../kernel/out/arch/arm64/boot/dtbo.img ./ 2>/dev/null || true
+          rm -f dtbo.img dtbo
           # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
           {
             printf '%s\n' "properties() { '"
