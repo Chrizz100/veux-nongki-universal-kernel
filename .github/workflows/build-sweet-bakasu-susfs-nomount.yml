@@ -138,6 +138,19 @@ jobs:
           fi
 
       # ---------------------------------------------------------------
+      - name: SUSFS-Hunk fdinfo.c an 4.14.190 anpassen
+        working-directory: kernel
+        run: |
+          set -e
+          F=fs/notify/fdinfo.c
+          # Der SUSFS-4.14-Patch nutzt inotify_mark_user_mask() (neuere 4.14.x),
+          # 4.14.190 kennt nur 'mark->mask & IN_ALL_EVENTS'; dazu steht das Label
+          # orig_flow: direkt vor einer Deklaration.
+          sed -i 's/inotify_mark_user_mask(mark)/(mark->mask \& IN_ALL_EVENTS)/; s/^orig_flow:$/orig_flow: ;/' "$F"
+          ! grep -n 'inotify_mark_user_mask' "$F" || { echo "::error::inotify_mark_user_mask noch vorhanden"; exit 1; }
+          grep -n 'orig_flow' "$F"
+
+      # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
         working-directory: kernel
         run: |
@@ -188,17 +201,20 @@ jobs:
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
-          MAKE_ARGS="-j$(nproc) O=out ARCH=arm64 \
-            CC=$GITHUB_WORKSPACE/clang/bin/clang LD=ld.lld HOSTCC=gcc HOSTCXX=g++ HOSTCFLAGS=-fcommon \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          # Host-Tools (scripts/unifdef.c u.a.) sind alter C-Code: neuere Runner-gcc
+          # nutzen C23 ('constexpr' ist dort ein Schluesselwort) -> -std=gnu11.
+          MAKE_ARGS=(-j"$(nproc)" O=out ARCH=arm64
+            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
+            HOSTCFLAGS="-fcommon -std=gnu11"
+            CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
           if [ "${{ inputs.do_upstream }}" != "true" ]; then
-            MAKE_ARGS="$MAKE_ARGS GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-"
+            MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
-          make $MAKE_ARGS "$DEFCONFIG"
-          make $MAKE_ARGS 2>&1 | tee ../build.log
+          make "${MAKE_ARGS[@]}" "$DEFCONFIG"
+          make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
 
       # ---------------------------------------------------------------
