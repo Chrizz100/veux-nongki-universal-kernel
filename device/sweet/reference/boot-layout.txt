@@ -1,0 +1,6 @@
+Stock-Layout V14.0.9.0.TKFEUXM (Redmi/sweet_eea, Android 13), aus bereitgestelltem boot.img/dtbo.img/vbmeta.img:
+- boot.img: Header v2, Kernel 4.14.190-perf-g7da93debc0ee als reines Image.gz (44435472 Byte entpackt), KEINE angehaengten DTBs.
+- DTBs: im Header-v2-dtb-Abschnitt (16 DTBs, SDMMAGPIE-Basis = Nr. 11).
+- dtbo.img: 40 Eintraege, SWEET = Eintrag 16 (board-id 0x2e, qcom,sdmmagpie-qrd).
+- vbmeta: flags=0 (Verifizierung aktiv), enthaelt Hashes fuer boot und dtbo.
+Folgerung fuer den Build: Image.gz ohne angehaengte DTBs, dtbo nicht flashen.
