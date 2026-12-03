@@ -1,4 +1,4 @@
-name: VEUX R13 CASS – BakaSU 35294, SUSFS-Fix, fgetpriority, NoMount 2.3.1 bauen
+name: VEUX R13 CASS R7 – SUSFS isolated-NULL-Fix, BakaSU 35294, fgetpriority, NoMount 2.3.1
 
 'on':
   workflow_dispatch:
@@ -161,6 +161,33 @@ jobs:
           print("susfs_is_uid_allowed_for_sus_path: isolierte Prozesse (uid>=90000) -> sus_path versteckt")
           PY
           grep -A1 'if (uid >= 90000)' "$SRC/fs/susfs.c"
+
+      - name: SUSFS Open-Pfad NULL-Guard fuer isolierte Prozesse (R7)
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/namei-nullguard.log") 2>&1
+          python3 -I - "$SRC" <<'PY'
+          import sys
+          from pathlib import Path
+          namei = Path(sys.argv[1]) / "fs/namei.c"
+          t = namei.read_text()
+          alt = "finish_lookup:\n\terror = step_into(nd, &path, 0, inode, seq);"
+          neu = ("finish_lookup:\n"
+                 "#ifdef CONFIG_KSU_SUSFS_SUS_PATH\n"
+                 "\t/* VEUX R7: SUS_PATH-Verstecken kann path.dentry unbesetzt lassen\n"
+                 "\t * (App-/Isolated-Prozesse, uid >= 90000). step_into() liest\n"
+                 "\t * dentry->d_flags an Offset 0 auf 5.4 -> NULL-Deref/Panik. Als\n"
+                 "\t * -ENOENT aufloesen wie jeder andere sus_path-Zweig. */\n"
+                 "\tif (unlikely(!path.dentry))\n"
+                 "\t\treturn -ENOENT;\n"
+                 "#endif\n"
+                 "\terror = step_into(nd, &path, 0, inode, seq);")
+          if t.count(alt) != 1:
+              raise SystemExit("namei finish_lookup Anker nicht eindeutig: %d" % t.count(alt))
+          namei.write_text(t.replace(alt, neu))
+          print("clean_gen1_open_last_lookups: NULL path.dentry am finish_lookup -> -ENOENT (kein Crash)")
+          PY
+          grep -n "if (unlikely(!path.dentry))" "$SRC/fs/namei.c"
 
       - name: fs/stat.c-Hook für BakaSU 35294 einsetzen (vfs_statx_fd, Linux 5.4)
         run: |
@@ -621,7 +648,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35294_SUSFS240fix_NoMount231_fgetpriority_AK3.zip
+          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35294_SUSFS240isofix_NoMount231_fgetpriority_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -678,7 +705,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35294 SUSFS 2.4.0 NoMount 2.3.1 | BOOT ONLY
+          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35294 SUSFS 2.4.0 NoMount 2.3.1 R7 | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -689,8 +716,8 @@ jobs:
           supported.patchlevels=
           VEUX_PROPERTIES
           }
-          set -eu
-          set -o pipefail
+          # Kein set -e/-u: ak3-core.sh liest unbelegte Variablen und endet mit Status != 0.
+          # Jeder wichtige Schritt hat stattdessen seine eigene Pruefung mit veux_fail.
           BLOCK=boot
           IS_SLOT_DEVICE=1
           SLOT_SELECT=active
