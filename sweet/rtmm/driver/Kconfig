@@ -1,0 +1,15 @@
+config RTMM
+	bool "enable runtime mem optimization"
+	select SYSFS
+	default n
+	help
+	  Thie module is created by MIUI to optimize mem performance.
+
+config MI_RECLAIM
+	bool "enable mi reclaim"
+	depends on RTMM
+	select SYSFS
+	default n
+	help
+	  Anonymous page reclaim daemon.  Exposes /sys/kernel/mi_reclaim
+	  and drives mi_reclaim_global() in mm/vmscan.c.

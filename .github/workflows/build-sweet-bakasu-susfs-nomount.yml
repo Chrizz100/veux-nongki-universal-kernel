@@ -62,7 +62,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: repo
-          sparse-checkout: sweet/patches
+          sparse-checkout: |
+            sweet/patches
+            sweet/exfat-backport
+            sweet/millet
+            sweet/rtmm
+            sweet/migt
+            sweet/ufs-feature
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -102,6 +108,77 @@ jobs:
           git commit -qm "gsi: __packed aus Parametertypen (genksyms)"
 
       # ---------------------------------------------------------------
+      - name: exFAT-Treiber einbinden (ersetzt Vendor-exfat.ko)
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss liefert keinen fs/exfat-Quellcode; MIUI/HyperOS nutzt
+          # stattdessen ein geschlossenes Vendor-Modul (exfat.ko), das wegen
+          # CONFIG_MODVERSIONS beim Laden auf einem selbst gebauten Kernel
+          # mit "disagrees about version of symbol" abgelehnt wird (gleiche
+          # Ursache wie bei den anderen Vendor-Modulen). Fester Einbau des
+          # echten Upstream-Treibers macht das Vendor-Modul ueberfluessig.
+          # Quelle und Begruendung: ../repo/sweet/exfat-backport/README.md
+          mkdir -p fs/exfat
+          cp ../repo/sweet/exfat-backport/*.c ../repo/sweet/exfat-backport/*.h \
+             ../repo/sweet/exfat-backport/Kconfig ../repo/sweet/exfat-backport/Makefile \
+             fs/exfat/
+          grep -q 'source "fs/exfat/Kconfig"' fs/Kconfig || \
+            sed -i '/source "fs\/ntfs\/Kconfig"/a source "fs/exfat/Kconfig"' fs/Kconfig
+          grep -q 'CONFIG_EXFAT_FS)\s*+= exfat/' fs/Makefile || \
+            sed -i '/obj-\$(CONFIG_FAT_FS)\s*+= fat\//a obj-$(CONFIG_EXFAT_FS)\t\t+= exfat/' fs/Makefile
+          grep -n 'exfat' fs/Kconfig fs/Makefile
+          git add -A
+          git commit -qm "fs: exFAT-Upstream-Treiber einbinden (ersetzt Vendor-exfat.ko)"
+
+      # ---------------------------------------------------------------
+      - name: MIUI-Scheduler-Hooks (MILLET/RTMM/MI_RECLAIM/MIGT) einbinden
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss liefert nur die Kconfig-Huelle fuer diese MIUI-internen
+          # Subsysteme, nicht aber den Treibercode selbst (Vendor-Blobs auf dem
+          # echten Geraet nutzen sie trotzdem). Treiberquelle stammt aus einem
+          # anderen, quelloffenen sm6150-Zweig (riarumoda/android_kernel_xiaomi_sm6150,
+          # lineage-24.0), die Hooks in bestehende Dateien wurden Zeile fuer Zeile
+          # gegen unseren 4.14.190-Stand abgeglichen (Versions-Drift zwischen
+          # 4.14.190 und 4.14.357-openela) und lokal kompiliert verifiziert.
+          #
+          # MILLET: Event-Reporting (Signal/Binder/Freezer) fuer MIUI-App-Freeze
+          mkdir -p drivers/millet
+          cp ../repo/sweet/millet/driver/*.c ../repo/sweet/millet/driver/Kconfig \
+             ../repo/sweet/millet/driver/Makefile drivers/millet/
+          cp ../repo/sweet/millet/include/millet.h include/linux/
+          #
+          # RTMM / MI_RECLAIM: anonyme Reclaim-Steuerung ueber /sys/kernel/mi_reclaim
+          mkdir -p drivers/staging/rtmm
+          cp ../repo/sweet/rtmm/driver/*.c ../repo/sweet/rtmm/driver/rtmm.h \
+             ../repo/sweet/rtmm/driver/Kconfig ../repo/sweet/rtmm/driver/Makefile \
+             drivers/staging/rtmm/
+          cp ../repo/sweet/rtmm/include/rtmm.h ../repo/sweet/rtmm/include/mi_reclaim.h \
+             include/linux/
+          #
+          # MIGT ("Mi Game Turbo"): CPU-Affinitaet/Frequenz fuer Vordergrund-Threads
+          cp ../repo/sweet/migt/migt.c ../repo/sweet/migt/migt.h drivers/staging/android/
+          #
+          # UFS HPB/Turbo-Write/Feature: Storage-Performance-Feature (JEDEC UFS 3.1)
+          cp ../repo/sweet/ufs-feature/ufsfeature.c ../repo/sweet/ufs-feature/ufsfeature.h \
+             ../repo/sweet/ufs-feature/ufshpb.c ../repo/sweet/ufs-feature/ufshpb.h \
+             ../repo/sweet/ufs-feature/ufstw.c ../repo/sweet/ufs-feature/ufstw.h \
+             ../repo/sweet/ufs-feature/ufshpb_skh.c ../repo/sweet/ufs-feature/ufshpb_skh.h \
+             drivers/scsi/ufs/
+          mkdir -p include/uapi/scsi/ufs
+          cp ../repo/sweet/ufs-feature/ufsfeature_ioctl.h include/uapi/scsi/ufs/
+          #
+          # Hooks in bestehende Dateien (Kconfig/Makefile-Verdrahtung + Call-Sites)
+          git apply --whitespace=nowarn ../repo/sweet/patches/0003-millet-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0004-rtmm-mi_reclaim-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0005-migt-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0006-ufs-feature-hooks.patch
+          git add -A
+          git commit -qm "drivers: MILLET/RTMM/MI_RECLAIM/MIGT/UFS-Feature einbinden"
+
+      # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
         run: |
           git clone --depth=1 "$CLANG_REPO" clang
@@ -136,6 +213,19 @@ jobs:
             find . -name '*.rej'
             exit 1
           fi
+
+      # ---------------------------------------------------------------
+      - name: SUSFS-Hunk fdinfo.c an 4.14.190 anpassen
+        working-directory: kernel
+        run: |
+          set -e
+          F=fs/notify/fdinfo.c
+          # Der SUSFS-4.14-Patch nutzt inotify_mark_user_mask() (neuere 4.14.x),
+          # 4.14.190 kennt nur 'mark->mask & IN_ALL_EVENTS'; dazu steht das Label
+          # orig_flow: direkt vor einer Deklaration.
+          sed -i 's/inotify_mark_user_mask(mark)/(mark->mask \& IN_ALL_EVENTS)/; s/^orig_flow:$/orig_flow: ;/' "$F"
+          ! grep -n 'inotify_mark_user_mask' "$F" || { echo "::error::inotify_mark_user_mask noch vorhanden"; exit 1; }
+          grep -n 'orig_flow' "$F"
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
@@ -175,6 +265,16 @@ jobs:
             echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
             echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
             echo "CONFIG_NOMOUNT=y"
+            echo "CONFIG_EXFAT_FS=y"
+            echo "CONFIG_EXFAT_DEFAULT_IOCHARSET=\"utf8\""
+            echo "CONFIG_MILLET=y"
+            echo "CONFIG_RTMM=y"
+            echo "CONFIG_MI_RECLAIM=y"
+            echo "CONFIG_MIGT=y"
+            echo "CONFIG_UFSFEATURE=y"
+            echo "CONFIG_UFSHPB=y"
+            echo "CONFIG_UFSTW=y"
+            echo "CONFIG_SCSI_SKHPB=y"
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 
@@ -188,17 +288,20 @@ jobs:
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
-          MAKE_ARGS="-j$(nproc) O=out ARCH=arm64 \
-            CC=$GITHUB_WORKSPACE/clang/bin/clang LD=ld.lld HOSTCC=gcc HOSTCXX=g++ HOSTCFLAGS=-fcommon \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi-"
+          # Host-Tools (scripts/unifdef.c u.a.) sind alter C-Code: neuere Runner-gcc
+          # nutzen C23 ('constexpr' ist dort ein Schluesselwort) -> -std=gnu11.
+          MAKE_ARGS=(-j"$(nproc)" O=out ARCH=arm64
+            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
+            HOSTCFLAGS="-fcommon -std=gnu11"
+            CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
           if [ "${{ inputs.do_upstream }}" != "true" ]; then
-            MAKE_ARGS="$MAKE_ARGS GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-"
+            MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
-          make $MAKE_ARGS "$DEFCONFIG"
-          make $MAKE_ARGS 2>&1 | tee ../build.log
+          make "${MAKE_ARGS[@]}" "$DEFCONFIG"
+          make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
 
       # ---------------------------------------------------------------
