@@ -65,6 +65,10 @@ jobs:
           sparse-checkout: |
             sweet/patches
             sweet/exfat-backport
+            sweet/millet
+            sweet/rtmm
+            sweet/migt
+            sweet/ufs-feature
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -126,6 +130,53 @@ jobs:
           grep -n 'exfat' fs/Kconfig fs/Makefile
           git add -A
           git commit -qm "fs: exFAT-Upstream-Treiber einbinden (ersetzt Vendor-exfat.ko)"
+
+      # ---------------------------------------------------------------
+      - name: MIUI-Scheduler-Hooks (MILLET/RTMM/MI_RECLAIM/MIGT) einbinden
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss liefert nur die Kconfig-Huelle fuer diese MIUI-internen
+          # Subsysteme, nicht aber den Treibercode selbst (Vendor-Blobs auf dem
+          # echten Geraet nutzen sie trotzdem). Treiberquelle stammt aus einem
+          # anderen, quelloffenen sm6150-Zweig (riarumoda/android_kernel_xiaomi_sm6150,
+          # lineage-24.0), die Hooks in bestehende Dateien wurden Zeile fuer Zeile
+          # gegen unseren 4.14.190-Stand abgeglichen (Versions-Drift zwischen
+          # 4.14.190 und 4.14.357-openela) und lokal kompiliert verifiziert.
+          #
+          # MILLET: Event-Reporting (Signal/Binder/Freezer) fuer MIUI-App-Freeze
+          mkdir -p drivers/millet
+          cp ../repo/sweet/millet/driver/*.c ../repo/sweet/millet/driver/Kconfig \
+             ../repo/sweet/millet/driver/Makefile drivers/millet/
+          cp ../repo/sweet/millet/include/millet.h include/linux/
+          #
+          # RTMM / MI_RECLAIM: anonyme Reclaim-Steuerung ueber /sys/kernel/mi_reclaim
+          mkdir -p drivers/staging/rtmm
+          cp ../repo/sweet/rtmm/driver/*.c ../repo/sweet/rtmm/driver/rtmm.h \
+             ../repo/sweet/rtmm/driver/Kconfig ../repo/sweet/rtmm/driver/Makefile \
+             drivers/staging/rtmm/
+          cp ../repo/sweet/rtmm/include/rtmm.h ../repo/sweet/rtmm/include/mi_reclaim.h \
+             include/linux/
+          #
+          # MIGT ("Mi Game Turbo"): CPU-Affinitaet/Frequenz fuer Vordergrund-Threads
+          cp ../repo/sweet/migt/migt.c ../repo/sweet/migt/migt.h drivers/staging/android/
+          #
+          # UFS HPB/Turbo-Write/Feature: Storage-Performance-Feature (JEDEC UFS 3.1)
+          cp ../repo/sweet/ufs-feature/ufsfeature.c ../repo/sweet/ufs-feature/ufsfeature.h \
+             ../repo/sweet/ufs-feature/ufshpb.c ../repo/sweet/ufs-feature/ufshpb.h \
+             ../repo/sweet/ufs-feature/ufstw.c ../repo/sweet/ufs-feature/ufstw.h \
+             ../repo/sweet/ufs-feature/ufshpb_skh.c ../repo/sweet/ufs-feature/ufshpb_skh.h \
+             drivers/scsi/ufs/
+          mkdir -p include/uapi/scsi/ufs
+          cp ../repo/sweet/ufs-feature/ufsfeature_ioctl.h include/uapi/scsi/ufs/
+          #
+          # Hooks in bestehende Dateien (Kconfig/Makefile-Verdrahtung + Call-Sites)
+          git apply --whitespace=nowarn ../repo/sweet/patches/0003-millet-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0004-rtmm-mi_reclaim-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0005-migt-hooks.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0006-ufs-feature-hooks.patch
+          git add -A
+          git commit -qm "drivers: MILLET/RTMM/MI_RECLAIM/MIGT/UFS-Feature einbinden"
 
       # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
@@ -216,6 +267,14 @@ jobs:
             echo "CONFIG_NOMOUNT=y"
             echo "CONFIG_EXFAT_FS=y"
             echo "CONFIG_EXFAT_DEFAULT_IOCHARSET=\"utf8\""
+            echo "CONFIG_MILLET=y"
+            echo "CONFIG_RTMM=y"
+            echo "CONFIG_MI_RECLAIM=y"
+            echo "CONFIG_MIGT=y"
+            echo "CONFIG_UFSFEATURE=y"
+            echo "CONFIG_UFSHPB=y"
+            echo "CONFIG_UFSTW=y"
+            echo "CONFIG_SCSI_SKHPB=y"
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 

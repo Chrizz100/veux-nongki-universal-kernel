@@ -1,0 +1,144 @@
+diff --git a/drivers/staging/Kconfig b/drivers/staging/Kconfig
+index 554683912..16f10ac2d 100644
+--- a/drivers/staging/Kconfig
++++ b/drivers/staging/Kconfig
+@@ -118,4 +118,5 @@ source "drivers/staging/vboxvideo/Kconfig"
+ 
+ source "drivers/staging/pi433/Kconfig"
+ 
++source "drivers/staging/rtmm/Kconfig"
+ endif # STAGING
+diff --git a/drivers/staging/Makefile b/drivers/staging/Makefile
+index 6e5360200..19b1fa15b 100644
+--- a/drivers/staging/Makefile
++++ b/drivers/staging/Makefile
+@@ -50,3 +50,4 @@ obj-$(CONFIG_BCM2835_VCHIQ)	+= vc04_services/
+ obj-$(CONFIG_CRYPTO_DEV_CCREE)	+= ccree/
+ obj-$(CONFIG_DRM_VBOXVIDEO)	+= vboxvideo/
+ obj-$(CONFIG_PI433)		+= pi433/
++obj-$(CONFIG_RTMM)		+= rtmm/
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index f60ba74a2..526199b9c 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -56,6 +56,14 @@
+ 
+ #include <linux/swapops.h>
+ #include <linux/balloon_compaction.h>
++#ifdef CONFIG_RTMM
++#include <linux/rtmm.h>
++#endif
++
++#ifdef CONFIG_MI_RECLAIM
++#include <linux/mi_reclaim.h>
++#endif
++
+ 
+ #include "internal.h"
+ 
+@@ -2282,9 +2290,18 @@ static void get_scan_count(struct lruvec *lruvec, struct mem_cgroup *memcg,
+ 	unsigned long ap, fp;
+ 	enum lru_list lru;
+ 
++#ifdef CONFIG_RTMM
++	if (rtmm_reclaim(current->comm))
++		swappiness = rtmm_reclaim_swappiness();
++#endif
++
+ 	/* If we have no swap space, do not bother scanning anon pages. */
+ 	if (!sc->may_swap || mem_cgroup_get_nr_swap_pages(memcg) <= 0) {
+ 		scan_balance = SCAN_FILE;
++#ifdef CONFIG_MI_RECLAIM
++		if (mi_reclaim(current->comm))
++			scan_balance = SCAN_ANON;
++#endif
+ 		goto out;
+ 	}
+ 
+@@ -2297,6 +2314,10 @@ static void get_scan_count(struct lruvec *lruvec, struct mem_cgroup *memcg,
+ 	 */
+ 	if (!global_reclaim(sc) && !swappiness) {
+ 		scan_balance = SCAN_FILE;
++#ifdef CONFIG_MI_RECLAIM
++		if (mi_reclaim(current->comm))
++			scan_balance = SCAN_ANON;
++#endif
+ 		goto out;
+ 	}
+ 
+@@ -3749,6 +3770,33 @@ void wakeup_kswapd(struct zone *zone, int order, enum zone_type classzone_idx)
+ 	wake_up_interruptible(&pgdat->kswapd_wait);
+ }
+ 
++#ifdef CONFIG_MI_RECLAIM
++unsigned long mi_reclaim_global(unsigned long nr_to_reclaim, int page_type)
++{
++	struct reclaim_state reclaim_state;
++	struct scan_control sc = {
++		.nr_to_reclaim = max(nr_to_reclaim, SWAP_CLUSTER_MAX),
++		.gfp_mask = GFP_HIGHUSER_MOVABLE,
++		.reclaim_idx = gfp_zone(GFP_HIGHUSER_MOVABLE),
++		.order = 0,
++		.priority = DEF_PRIORITY,
++		.may_writepage = !!(page_type & 4),
++		.may_unmap = !!(page_type & 1),
++		.may_swap = !!(page_type & 2),
++	};
++	struct zonelist *zonelist = node_zonelist(numa_node_id(), sc.gfp_mask);
++	unsigned long nr_reclaimed;
++
++	reclaim_state.reclaimed_slab = 0;
++	current->reclaim_state = &reclaim_state;
++
++	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
++
++	current->reclaim_state = NULL;
++	return nr_reclaimed;
++}
++#endif /* CONFIG_MI_RECLAIM */
++
+ #ifdef CONFIG_HIBERNATION
+ /*
+  * Try to free `nr_to_reclaim' of memory, system-wide, and return the number of
+@@ -3791,6 +3839,41 @@ unsigned long shrink_all_memory(unsigned long nr_to_reclaim)
+ }
+ #endif /* CONFIG_HIBERNATION */
+ 
++#ifdef CONFIG_RTMM
++unsigned long reclaim_global(unsigned long nr_to_reclaim)
++{
++	struct reclaim_state reclaim_state;
++	unsigned int noreclaim_flag;
++	struct scan_control sc = {
++		.nr_to_reclaim = max(nr_to_reclaim, SWAP_CLUSTER_MAX),
++		.gfp_mask = GFP_HIGHUSER_MOVABLE,
++		.reclaim_idx = MAX_NR_ZONES - 1,
++		.order = 0,
++		.priority = DEF_PRIORITY,
++		.may_writepage = 1,
++		.may_unmap = 1,
++		.may_swap = 1,
++	};
++	struct zonelist *zonelist = node_zonelist(numa_node_id(), sc.gfp_mask);
++	unsigned long nr_reclaimed;
++
++	if (!nr_to_reclaim)
++		return 0;
++
++	noreclaim_flag = memalloc_noreclaim_save();
++	fs_reclaim_acquire(sc.gfp_mask);
++	reclaim_state.reclaimed_slab = 0;
++	current->reclaim_state = &reclaim_state;
++
++	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
++
++	current->reclaim_state = NULL;
++	fs_reclaim_release(sc.gfp_mask);
++	memalloc_noreclaim_restore(noreclaim_flag);
++	return nr_reclaimed;
++}
++#endif
++
+ /* It's optimal to keep kswapds on the same CPUs as their memory, but
+    not required for correctness.  So if the last cpu in a node goes
+    away, we get changed to run anywhere: as the first one comes back,

@@ -1,0 +1,730 @@
+diff --git a/drivers/scsi/ufs/Kconfig b/drivers/scsi/ufs/Kconfig
+index 8fa231350..694340685 100644
+--- a/drivers/scsi/ufs/Kconfig
++++ b/drivers/scsi/ufs/Kconfig
+@@ -139,3 +139,34 @@ config SCSI_UFS_CRYPTO_QTI
+ 	 Enable Vendor Crypto Engine Support in UFS
+ 	 Enabling this allows kernel to use UFS crypto operations defined
+ 	 and implemented by QTI.
++
++config UFSFEATURE
++	bool "UFS feature activate"
++	depends on SCSI_UFSHCD
++	---help---
++	UFS feature activate such as hpb, tw and etc.
++
++config UFSHPB
++	bool "UFSHPB"
++	depends on SCSI_UFSHCD && UFSFEATURE
++	---help---
++	UFS HPB Feature Enable
++
++config UFSTW
++	bool "UFSTW"
++	depends on SCSI_UFSHCD && UFSFEATURE
++	---help---
++	UFS TW Feature Enable
++
++config UFSTW_IGNORE_GUARANTEE_BIT
++	bool "UFSTW_IGNORE_GUARANTEE_BIT"
++	default n
++	depends on SCSI_UFSHCD && UFSFEATURE && UFSTW
++	---help---
++	ignore the guarantee bit[31] of dTurboWriteBufferLifeTimeEst for PoC
++
++config SCSI_SKHPB
++	bool "Activate HPB Host-aware Performance Booster"
++	depends on SCSI_UFSHCD
++	help
++	  Activate or deactive SKHPB driver
+diff --git a/drivers/scsi/ufs/Makefile b/drivers/scsi/ufs/Makefile
+index dd874fafb..4bf6cc300 100644
+--- a/drivers/scsi/ufs/Makefile
++++ b/drivers/scsi/ufs/Makefile
+@@ -13,3 +13,7 @@ obj-$(CONFIG_SCSI_UFS_TEST) += ufs_test.o
+ obj-$(CONFIG_DEBUG_FS) += ufs-debugfs.o ufs-qcom-debugfs.o
+ ufshcd-core-$(CONFIG_SCSI_UFS_CRYPTO) += ufshcd-crypto.o
+ ufshcd-core-$(CONFIG_SCSI_UFS_CRYPTO_QTI) += ufshcd-crypto-qti.o
++obj-$(CONFIG_UFSFEATURE) += ufsfeature.o
++obj-$(CONFIG_UFSHPB) += ufshpb.o
++obj-$(CONFIG_UFSTW) += ufstw.o
++obj-$(CONFIG_SCSI_SKHPB) += ufshpb_skh.o
+diff --git a/drivers/scsi/ufs/ufs.h b/drivers/scsi/ufs/ufs.h
+index e75964288..dfe0eeac6 100644
+--- a/drivers/scsi/ufs/ufs.h
++++ b/drivers/scsi/ufs/ufs.h
+@@ -154,6 +154,7 @@ enum ufs_desc_def_size {
+ 	QUERY_DESC_INTERCONNECT_DEF_SIZE	= 0x06,
+ 	QUERY_DESC_GEOMETRY_DEF_SIZE		= 0x48,
+ 	QUERY_DESC_POWER_DEF_SIZE		= 0x62,
++	QUERY_DESC_HEALTH_DEF_SIZE		= 0x25,
+ };
+ 
+ /* Unit descriptor parameters offsets in bytes*/
+@@ -174,6 +175,10 @@ enum unit_desc_param {
+ 	UNIT_DESC_PARAM_PHY_MEM_RSRC_CNT	= 0x18,
+ 	UNIT_DESC_PARAM_CTX_CAPABILITIES	= 0x20,
+ 	UNIT_DESC_PARAM_LARGE_UNIT_SIZE_M1	= 0x22,
++	UNIT_DESC_HPB_LU_MAX_ACTIVE_REGIONS	= 0x23,
++	UNIT_DESC_HPB_LU_PIN_REGION_START_OFFSET	= 0x25,
++	UNIT_DESC_HPB_LU_NUM_PIN_REGIONS	= 0x27,
++	UNIT_DESC_TW_LU_MAX_BUF_SIZE		= 0x29,
+ };
+ 
+ /* Device descriptor parameters offsets in bytes*/
+@@ -205,6 +210,22 @@ enum device_desc_param {
+ 	DEVICE_DESC_PARAM_UD_LEN		= 0x1B,
+ 	DEVICE_DESC_PARAM_RTT_CAP		= 0x1C,
+ 	DEVICE_DESC_PARAM_FRQ_RTC		= 0x1D,
++	DEVICE_DESC_PARAM_FEAT_SUP		= 0x1F,
++	/* mi_memory feature */
++	DEVICE_DESC_PARAM_FFU_TMT		= 0x20,
++	DEVICE_DESC_PARAM_Q_DPTH		= 0x21,
++	DEVICE_DESC_PARAM_DEV_VER		= 0x22,
++	DEVICE_DESC_PARAM_NUM_SEC_WPA		= 0x24,
++	DEVICE_DESC_PARAM_PSA_MAX_DATA		= 0x25,
++	DEVICE_DESC_PARAM_PSA_TMT		= 0x29,
++	DEVICE_DESC_PARAM_EXT_UFS_FEATURE_SUP	= 0x4F,
++	DEVICE_DESC_PARAM_PRDCT_REV		= 0x2A,
++	DEVICE_DESC_PARAM_HPB_VER		= 0x40,
++	DEVICE_DESC_PARAM_HPB_CONTROL		= 0x42,
++	DEVICE_DESC_PARAM_EX_FEAT_SUP		= 0x4F,
++	DEVICE_DESC_PARAM_TW_RETURN_TO_USER	= 0x53,
++	DEVICE_DESC_PARAM_TW_BUF_TYPE		= 0x54,
++	DEVICE_DESC_PARAM_NUM_SHARED_WB_BUF_AU	= 0x55,
+ };
+ 
+ /* Health descriptor parameters offsets in bytes*/
+@@ -216,6 +237,22 @@ enum health_desc_param {
+ 	HEALTH_DESC_PARAM_LIFE_TIME_EST_B	= 0x4,
+ };
+ 
++/* Geometry descriptor parameters offsets in bytes */
++enum geometry_desc_param {
++	GEOMETRY_DESC_SEGMENT_SIZE		= 0x0D,
++	GEOMETRY_DESC_PARAM_DEV_CAP	= 0x4,
++	GEOMETRY_DESC_HPB_REGION_SIZE		= 0x48,
++	GEOMETRY_DESC_HPB_NUMBER_LU		= 0x49,
++	GEOMETRY_DESC_HPB_SUBREGION_SIZE	= 0x4A,
++	GEOMETRY_DESC_HPB_DEVICE_MAX_ACTIVE_REGIONS	= 0x4B,
++	GEOMETRY_DESC_TW_MAX_SIZE		= 0x4F,
++	GEOMETRY_DESC_TW_NUMBER_LU		= 0x53,
++	GEOMETRY_DESC_TW_CAP_ADJ_FAC		= 0x54,
++	GEOMETRY_DESC_TW_SUPPORT_USER_REDUCTION_TYPES	= 0x55,
++	GEOMETRY_DESC_TW_SUPPORT_BUF_TYPE	= 0x56,
++	GEOMETRY_DESC_TW_GROUP_NUM_CAP		= 0x57,
++};
++
+ /*
+  * Logical Unit Write Protect
+  * 00h: LU not write protected
+@@ -257,6 +294,13 @@ enum power_desc_param_offset {
+ enum {
+ 	MASK_EE_STATUS		= 0xFFFF,
+ 	MASK_EE_URGENT_BKOPS	= (1 << 2),
++	MASK_EE_TW		= (1 << 5),
++};
++
++/* TW buffer type */
++enum {
++	WB_LU_DEDICATED_BUFFER_TYPE	= 0x0,
++	WB_SINGLE_SHARE_BUFFER_TYPE	= 0x1
+ };
+ 
+ /* Background operation status */
+@@ -313,6 +357,7 @@ enum {
+ 	MASK_RSP_UPIU_DATA_SEG_LEN	= 0xFFFF,
+ 	MASK_RSP_EXCEPTION_EVENT        = 0x10000,
+ 	MASK_TM_SERVICE_RESP		= 0xFF,
++	MASK_RSP_UPIU_HPB_UPDATE_ALERT	= 0x20000,
+ };
+ 
+ /* Task management service response */
+diff --git a/drivers/scsi/ufs/ufs_quirks.h b/drivers/scsi/ufs/ufs_quirks.h
+index 226f6818d..384205973 100644
+--- a/drivers/scsi/ufs/ufs_quirks.h
++++ b/drivers/scsi/ufs/ufs_quirks.h
+@@ -151,4 +151,6 @@ struct ufs_dev_fix {
+  */
+ #define UFS_DEVICE_QUIRK_WAIT_AFTER_REF_CLK_UNGATE	(1 << 10)
+ 
++#define UFS_DEVICE_QUIRK_WRITE_BOOSETER_FLUSH	(1U << 31)
++
+ #endif /* UFS_QUIRKS_H_ */
+diff --git a/drivers/scsi/ufs/ufshcd.c b/drivers/scsi/ufs/ufshcd.c
+index e147c6eca..ca8ea6058 100644
+--- a/drivers/scsi/ufs/ufshcd.c
++++ b/drivers/scsi/ufs/ufshcd.c
+@@ -444,6 +444,35 @@ static struct ufs_dev_fix ufs_fixups[] = {
+ 	UFS_FIX(UFS_VENDOR_SKHYNIX, "hC8HL1",
+ 		UFS_DEVICE_QUIRK_HS_G1_TO_HS_G3_SWITCH),
+ 
++#if defined(CONFIG_SCSI_SKHPB)
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H28S",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15ACPMA",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15AECMA",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15AECMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15AFAMA",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15AFAMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ15AJAMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AECMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AECMZ",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AFAMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AFAMZ",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AJAMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++	UFS_FIX(UFS_VENDOR_SKHYNIX, "H9HQ21AHDMM",
++		SKHPB_QUIRK_PURGE_HINT_INFO_WHEN_SLEEP),
++#endif
++
+ 	END_FIX
+ };
+ 
+@@ -460,8 +489,8 @@ static int ufshcd_disable_clocks(struct ufs_hba *hba,
+ 				 bool is_gating_context);
+ static int ufshcd_disable_clocks_keep_link_active(struct ufs_hba *hba,
+ 					      bool is_gating_context);
+-static void ufshcd_hold_all(struct ufs_hba *hba);
+-static void ufshcd_release_all(struct ufs_hba *hba);
++void ufshcd_hold_all(struct ufs_hba *hba);
++void ufshcd_release_all(struct ufs_hba *hba);
+ static int ufshcd_set_vccq_rail_unused(struct ufs_hba *hba, bool unused);
+ static inline void ufshcd_add_delay_before_dme_cmd(struct ufs_hba *hba);
+ static inline void ufshcd_save_tstamp_of_last_dme_cmd(struct ufs_hba *hba);
+@@ -469,8 +498,8 @@ static int ufshcd_host_reset_and_restore(struct ufs_hba *hba);
+ static void ufshcd_resume_clkscaling(struct ufs_hba *hba);
+ static void ufshcd_suspend_clkscaling(struct ufs_hba *hba);
+ static void __ufshcd_suspend_clkscaling(struct ufs_hba *hba);
+-static void ufshcd_hold_all(struct ufs_hba *hba);
+-static void ufshcd_release_all(struct ufs_hba *hba);
++void ufshcd_hold_all(struct ufs_hba *hba);
++void ufshcd_release_all(struct ufs_hba *hba);
+ static void ufshcd_hba_vreg_set_lpm(struct ufs_hba *hba);
+ static void ufshcd_hba_vreg_set_hpm(struct ufs_hba *hba);
+ static int ufshcd_devfreq_target(struct device *dev,
+@@ -2980,13 +3009,13 @@ static void ufshcd_exit_hibern8_on_idle(struct ufs_hba *hba)
+ 	device_remove_file(hba->dev, &hba->hibern8_on_idle.enable_attr);
+ }
+ 
+-static void ufshcd_hold_all(struct ufs_hba *hba)
++void ufshcd_hold_all(struct ufs_hba *hba)
+ {
+ 	ufshcd_hold(hba, false);
+ 	ufshcd_hibern8_hold(hba, false);
+ }
+ 
+-static void ufshcd_release_all(struct ufs_hba *hba)
++void ufshcd_release_all(struct ufs_hba *hba)
+ {
+ 	ufshcd_hibern8_release(hba, false);
+ 	ufshcd_release(hba, false);
+@@ -3286,7 +3315,7 @@ ufshcd_send_uic_cmd(struct ufs_hba *hba, struct uic_command *uic_cmd)
+  *
+  * Returns 0 in case of success, non-zero value in case of failure
+  */
+-static int ufshcd_map_sg(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
++int ufshcd_map_sg(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+ {
+ 	struct ufshcd_sg_entry *prd;
+ 	struct scatterlist *sg;
+@@ -3557,7 +3586,7 @@ static int ufshcd_comp_devman_upiu(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+  * @hba - per adapter instance
+  * @lrb - pointer to local reference block
+  */
+-static int ufshcd_comp_scsi_upiu(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
++int ufshcd_comp_scsi_upiu(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+ {
+ 	u32 upiu_flags;
+ 	int ret = 0;
+@@ -3569,9 +3598,22 @@ static int ufshcd_comp_scsi_upiu(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+ 		lrbp->command_type = UTP_CMD_TYPE_UFS_STORAGE;
+ 
+ 	if (likely(lrbp->cmd)) {
++#if defined(CONFIG_UFSFEATURE)
++		ufsf_hpb_change_lun(&hba->ufsf, lrbp);
++		ufsf_hpb_prep_fn(&hba->ufsf, lrbp);
++		ufsf_tw_prep_fn(&hba->ufsf, lrbp);
++#endif
+ 		ret = ufshcd_prepare_req_desc_hdr(hba, lrbp,
+ 				&upiu_flags, lrbp->cmd->sc_data_direction);
+ 		ufshcd_prepare_utp_scsi_cmd_upiu(lrbp, upiu_flags);
++
++#if defined(CONFIG_SCSI_SKHPB)
++		if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX) {
++			if (hba->skhpb_state == SKHPB_PRESENT &&
++					hba->issue_ioctl == false)
++				skhpb_prep_fn(hba, lrbp);
++		}
++#endif
+ 	} else {
+ 		ret = -EINVAL;
+ 	}
+@@ -3675,6 +3717,13 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
+ 	int tag;
+ 	int err = 0;
+ 	bool has_read_lock = false;
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	struct scsi_cmnd *pre_cmd;
++	struct ufshcd_lrb *add_lrbp;
++	int add_tag = -ENODEV;
++	int pre_req_err = -EBUSY;
++	int lun;
++#endif
+ 
+ 	hba = shost_priv(host);
+ 
+@@ -3688,6 +3737,9 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
+ 			__func__, tag, cmd, cmd->request);
+ 		BUG();
+ 	}
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	lun = ufshcd_scsi_to_upiu_lun(cmd->device->lun);
++#endif
+ 
+ 	err = ufshcd_get_read_lock(hba, cmd->device->lun);
+ 	if (unlikely(err < 0)) {
+@@ -3764,6 +3816,30 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
+ 	if (ufshcd_is_clkgating_allowed(hba))
+ 		WARN_ON(hba->clk_gating.state != CLKS_ON);
+ 
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	if (hba->ufsf.ufshpb_state == HPB_PRESENT) {
++		add_tag = ufsf_hpb_prepare_pre_req(&hba->ufsf, cmd, lun);
++		if (add_tag == -EAGAIN) {
++			clear_bit_unlock(tag, &hba->lrb_in_use);
++			err = SCSI_MLQUEUE_HOST_BUSY;
++			hba->ufs_stats.clk_rel.ctx = QUEUE_CMD;
++			ufshcd_release(hba, true);
++			goto out;
++		}
++
++		if (add_tag < 0) {
++			hba->lrb[tag].hpb_ctx_id = MAX_HPB_CONTEXT_ID;
++		} else {
++			add_lrbp = &hba->lrb[add_tag];
++			pre_req_err = ufsf_hpb_prepare_add_lrbp(&hba->ufsf,
++								add_tag);
++			if (pre_req_err)
++				hba->lrb[tag].hpb_ctx_id =
++							MAX_HPB_CONTEXT_ID;
++		}
++	}
++#endif
++
+ 	err = ufshcd_hibern8_hold(hba, true);
+ 	if (err) {
+ 		clear_bit_unlock(tag, &hba->lrb_in_use);
+@@ -3840,6 +3916,15 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
+ 
+ 	/* issue command to the controller */
+ 	spin_lock_irqsave(hba->host->host_lock, flags);
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	if (!pre_req_err) {
++		ufshcd_vops_setup_xfer_req(hba, add_tag,
++			(add_lrbp->cmd ? true : false));
++		ufshcd_send_command(hba, add_tag);
++		pre_req_err = -EBUSY;
++		atomic64_inc(&hba->ufsf.ufshpb_lup[add_lrbp->lun]->pre_req_cnt);
++	}
++#endif
+ 	ufshcd_vops_setup_xfer_req(hba, tag, (lrbp->cmd ? true : false));
+ 
+ 	err = ufshcd_send_command(hba, tag);
+@@ -3859,6 +3944,16 @@ static int ufshcd_queuecommand(struct Scsi_Host *host, struct scsi_cmnd *cmd)
+ out_unlock:
+ 	spin_unlock_irqrestore(hba->host->host_lock, flags);
+ out:
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	if (!pre_req_err) {
++		pre_cmd = add_lrbp->cmd;
++		scsi_dma_unmap(pre_cmd);
++		add_lrbp->cmd = NULL;
++		clear_bit_unlock(add_tag, &hba->lrb_in_use);
++		ufshcd_release(hba, false);
++		ufsf_hpb_end_pre_req(&hba->ufsf, pre_cmd->request);
++	}
++#endif
+ 	if (has_read_lock)
+ 		ufshcd_put_read_lock(hba);
+ 	return err;
+@@ -4047,7 +4142,7 @@ static inline void ufshcd_put_dev_cmd_tag(struct ufs_hba *hba, int tag)
+  * NOTE: Since there is only one available tag for device management commands,
+  * it is expected you hold the hba->dev_cmd.lock mutex.
+  */
+-static int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
++int ufshcd_exec_dev_cmd(struct ufs_hba *hba,
+ 		enum dev_cmd_type cmd_type, int timeout)
+ {
+ 	struct ufshcd_lrb *lrbp;
+@@ -4137,7 +4232,7 @@ static inline void ufshcd_init_query(struct ufs_hba *hba,
+ 	ufshcd_update_query_stats(hba, opcode, idn);
+ }
+ 
+-static int ufshcd_query_flag_retry(struct ufs_hba *hba,
++int ufshcd_query_flag_retry(struct ufs_hba *hba,
+ 	enum query_opcode opcode, enum flag_idn idn, bool *flag_res)
+ {
+ 	int ret;
+@@ -6106,6 +6201,20 @@ static int ufshcd_slave_configure(struct scsi_device *sdev)
+ {
+ 	struct ufs_hba *hba = shost_priv(sdev->host);
+ 	struct request_queue *q = sdev->request_queue;
++#if defined(CONFIG_UFSFEATURE)
++	struct ufsf_feature *ufsf = &hba->ufsf;
++
++	if (ufsf_is_valid_lun(sdev->lun)) {
++		ufsf->sdev_ufs_lu[sdev->lun] = sdev;
++		ufsf->slave_conf_cnt++;
++	}
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++	if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX) {
++		if (sdev->lun < UFS_UPIU_MAX_GENERAL_LUN)
++			hba->sdev_ufs_lu[sdev->lun] = sdev;
++	}
++#endif
+ 
+ 	blk_queue_update_dma_pad(q, PRDT_DATA_BYTE_COUNT_PAD - 1);
+ 	blk_queue_max_segment_size(q, PRDT_DATA_BYTE_COUNT_MAX);
+@@ -6254,6 +6363,18 @@ ufshcd_transfer_rsp_status(struct ufs_hba *hba, struct ufshcd_lrb *lrbp)
+ 			 */
+ 			scsi_status = result & MASK_SCSI_STATUS;
+ 			result = ufshcd_scsi_cmd_status(lrbp, scsi_status);
++#if defined(CONFIG_UFSFEATURE)
++			if (scsi_status == SAM_STAT_GOOD)
++				ufsf_hpb_noti_rb(&hba->ufsf, lrbp);
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++			if (hba->dev_info.w_manufacturer_id ==
++					UFS_VENDOR_SKHYNIX) {
++				if (hba->skhpb_state == SKHPB_PRESENT &&
++						scsi_status == SAM_STAT_GOOD)
++					skhpb_rsp_upiu(hba, lrbp);
++			}
++#endif
+ 
+ 			/*
+ 			 * Currently we are only supporting BKOPs exception
+@@ -6861,6 +6982,9 @@ static void ufshcd_exception_event_handler(struct work_struct *work)
+ 	if (status & MASK_EE_URGENT_BKOPS)
+ 		ufshcd_bkops_exception_event_handler(hba);
+ 
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_tw_ee_handler(&hba->ufsf);
++#endif
+ out:
+ 	ufshcd_scsi_unblock_requests(hba);
+ 	/*
+@@ -7675,6 +7799,18 @@ static int ufshcd_eh_device_reset_handler(struct scsi_cmnd *cmd)
+ out:
+ 	hba->req_abort_count = 0;
+ 	if (!err) {
++#if defined(CONFIG_UFSFEATURE)
++		ufsf_hpb_reset_lu(&hba->ufsf);
++		ufsf_tw_reset_lu(&hba->ufsf);
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++		if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX) {
++			if (hba->skhpb_state == SKHPB_PRESENT)
++				hba->skhpb_state = SKHPB_RESET;
++			schedule_delayed_work(&hba->skhpb_init_work,
++					      msecs_to_jiffies(10));
++		}
++#endif
+ 		err = SUCCESS;
+ 	} else {
+ 		dev_err(hba->dev, "%s: failed with err %d\n", __func__, err);
+@@ -7905,6 +8041,10 @@ static int ufshcd_host_reset_and_restore(struct ufs_hba *hba)
+ 	 */
+ 	spin_lock_irqsave(hba->host->host_lock, flags);
+ 	ufshcd_hba_stop(hba, false);
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_reset_host(&hba->ufsf);
++	ufsf_tw_reset_host(&hba->ufsf);
++#endif
+ 	hba->silence_err_logs = true;
+ 	ufshcd_complete_requests(hba);
+ 	hba->silence_err_logs = false;
+@@ -8885,7 +9025,17 @@ static int ufshcd_probe_hba(struct ufs_hba *hba)
+ 			hba->clk_scaling.is_allowed = true;
+ 		}
+ 
++#if defined(CONFIG_UFSFEATURE)
++		ufsf_device_check(hba);
++		ufsf_hpb_init(&hba->ufsf);
++		ufsf_tw_init(&hba->ufsf);
++#endif
+ 		scsi_scan_host(hba->host);
++
++#if defined(CONFIG_SCSI_SKHPB)
++		if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX)
++			schedule_delayed_work(&hba->skhpb_init_work, 0);
++#endif
+ 		pm_runtime_put_sync(hba->dev);
+ 	}
+ 
+@@ -8917,6 +9067,11 @@ static int ufshcd_probe_hba(struct ufs_hba *hba)
+ 	if (ret && !ufshcd_eh_in_progress(hba) && !hba->pm_op_in_progress)
+ 		pm_runtime_put_sync(hba->dev);
+ 
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_reset(&hba->ufsf);
++	ufsf_tw_reset(&hba->ufsf);
++#endif
++
+ 	trace_ufshcd_init(dev_name(hba->dev), ret,
+ 		ktime_to_us(ktime_sub(ktime_get(), start)),
+ 		hba->curr_dev_pwr_mode, hba->uic_link_state);
+@@ -9134,6 +9289,22 @@ static int ufshcd_query_ioctl(struct ufs_hba *hba, u8 lun, void __user *buffer)
+ 		goto out_release_mem;
+ 	}
+ 
++#if defined(CONFIG_UFSFEATURE)
++	if (ufsf_check_query(ioctl_data->opcode)) {
++		u8 selector = 0;
++
++		if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SAMSUNG ||
++		    hba->dev_info.w_manufacturer_id == UFS_VENDOR_MICRON)
++			selector = UFSFEATURE_SELECTOR;
++
++		err = ufsf_query_ioctl(&hba->ufsf, lun, buffer,
++				(struct ufs_ioctl_query_data_hpb *)ioctl_data,
++				selector);
++		kfree(ioctl_data);
++		return err;
++	}
++#endif
++
+ 	/* verify legal parameters & send query */
+ 	switch (ioctl_data->opcode) {
+ 	case UPIU_QUERY_OPCODE_READ_DESC:
+@@ -10141,6 +10312,15 @@ static int ufshcd_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ 		req_link_state = UIC_LINK_OFF_STATE;
+ 	}
+ 
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_suspend(&hba->ufsf);
++	ufsf_tw_suspend(&hba->ufsf);
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++	if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX)
++		skhpb_suspend(hba);
++#endif
++
+ 	ret = ufshcd_crypto_suspend(hba, pm_op);
+ 	if (ret)
+ 		goto out;
+@@ -10190,6 +10370,14 @@ static int ufshcd_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ 		}
+ 	}
+ 
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSTW)
++	if (ufstw_need_flush(&hba->ufsf)) {
++		ret = -EAGAIN;
++		pm_runtime_mark_last_busy(hba->dev);
++		goto enable_gating;
++	}
++#endif
++
+ 	if ((req_dev_pwr_mode != hba->curr_dev_pwr_mode) &&
+ 	     ((ufshcd_is_runtime_pm(pm_op) && !hba->auto_bkops_enabled) ||
+ 	       !ufshcd_is_runtime_pm(pm_op))) {
+@@ -10264,6 +10452,10 @@ static int ufshcd_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ 		ufshcd_resume_clkscaling(hba);
+ 	hba->hibern8_on_idle.is_suspended = false;
+ 	hba->clk_gating.is_suspended = false;
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_resume(&hba->ufsf);
++	ufsf_tw_resume(&hba->ufsf);
++#endif
+ 	ufshcd_release_all(hba);
+ 	ufshcd_crypto_resume(hba, pm_op);
+ out:
+@@ -10389,6 +10581,14 @@ static int ufshcd_resume(struct ufs_hba *hba, enum ufs_pm_op pm_op)
+ 	if (hba->clk_scaling.is_allowed)
+ 		ufshcd_resume_clkscaling(hba);
+ 
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_resume(&hba->ufsf);
++	ufsf_tw_resume(&hba->ufsf);
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++	skhpb_resume(hba);
++#endif
++
+ skip_dev_ops:
+ 	/* Schedule clock gating in case of no access to UFS device yet */
+ 	ufshcd_release_all(hba);
+@@ -10999,6 +11199,15 @@ ufshcd_exit_latency_hist(struct ufs_hba *hba)
+  */
+ void ufshcd_remove(struct ufs_hba *hba)
+ {
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_release(&hba->ufsf);
++	ufsf_tw_release(&hba->ufsf);
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++	if (hba->dev_info.w_manufacturer_id == UFS_VENDOR_SKHYNIX)
++		skhpb_release(hba, SKHPB_NEED_INIT);
++#endif
++
+ 	ufshcd_remove_sysfs_nodes(hba);
+ 	scsi_remove_host(hba->host);
+ 	/* disable interrupts */
+@@ -11175,6 +11384,7 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+ 
+ 	/* Initialize UIC command mutex */
+ 	mutex_init(&hba->uic_cmd_mutex);
++	sema_init(&hba->eh_sem, 1);
+ 
+ 	/* Initialize mutex for device management commands */
+ 	mutex_init(&hba->dev_cmd.lock);
+@@ -11287,6 +11497,15 @@ int ufshcd_init(struct ufs_hba *hba, void __iomem *mmio_base, unsigned int irq)
+ 	 */
+ 	ufshcd_set_ufs_dev_active(hba);
+ 
++#if defined(CONFIG_UFSFEATURE)
++	ufsf_hpb_set_init_state(&hba->ufsf);
++	ufsf_tw_set_init_state(&hba->ufsf);
++#endif
++
++#if defined(CONFIG_SCSI_SKHPB)
++	ufshcd_init_hpb(hba);
++#endif
++
+ 	ufshcd_cmd_log_init(hba);
+ 
+ 	async_schedule(ufshcd_async_scan, hba);
+diff --git a/drivers/scsi/ufs/ufshcd.h b/drivers/scsi/ufs/ufshcd.h
+index 5e9a84a3e..aa3efd632 100644
+--- a/drivers/scsi/ufs/ufshcd.h
++++ b/drivers/scsi/ufs/ufshcd.h
+@@ -74,6 +74,12 @@
+ 
+ #include "ufs.h"
+ #include "ufshci.h"
++#if defined(CONFIG_UFSFEATURE)
++#include "ufsfeature.h"
++#endif
++#if defined(CONFIG_SCSI_SKHPB)
++#include "ufshpb_skh.h"
++#endif
+ 
+ #define UFSHCD "ufshcd"
+ #define UFSHCD_DRIVER_VERSION "0.3"
+@@ -232,6 +238,10 @@ struct ufshcd_lrb {
+ #endif /* CONFIG_SCSI_UFS_CRYPTO */
+ 
+ 	bool req_abort_skip;
++
++#if defined(CONFIG_UFSFEATURE) && defined(CONFIG_UFSHPB)
++	int hpb_ctx_id;
++#endif
+ };
+ 
+ /**
+@@ -939,6 +949,7 @@ struct ufs_hba {
+ 
+ 	struct uic_command *active_uic_cmd;
+ 	struct mutex uic_cmd_mutex;
++	struct semaphore eh_sem;
+ 	struct completion *uic_async_done;
+ 
+ 	u32 ufshcd_state;
+@@ -1080,6 +1091,26 @@ struct ufs_hba {
+ 	/* distinguish between resume and restore */
+ 	bool restore;
+ 
++#if defined(CONFIG_UFSFEATURE)
++	struct ufsf_feature ufsf;
++#endif
++
++#if defined(CONFIG_SCSI_SKHPB)
++	/* HPB support */
++	u32 skhpb_feat;
++	int skhpb_state;
++	int skhpb_max_regions;
++	struct delayed_work skhpb_init_work;
++	bool issue_ioctl;
++	struct skhpb_lu *skhpb_lup[UFS_UPIU_MAX_GENERAL_LUN];
++	struct work_struct skhpb_eh_work;
++	u32 skhpb_quirk;
++	u8 hpb_control_mode;
++#define SKHPB_U8_MAX 0xFF
++	u8 skhpb_quicklist_lu_enable[UFS_UPIU_MAX_GENERAL_LUN];
++	struct scsi_device *sdev_ufs_lu[UFS_UPIU_MAX_GENERAL_LUN];
++#endif
++
+ #ifdef CONFIG_SCSI_UFS_CRYPTO
+ 	/* crypto */
+ 	union ufs_crypto_capabilities crypto_capabilities;
+@@ -1335,9 +1366,18 @@ int ufshcd_query_flag(struct ufs_hba *hba, enum query_opcode opcode,
+ 	enum flag_idn idn, bool *flag_res);
+ int ufshcd_query_attr(struct ufs_hba *hba, enum query_opcode opcode,
+ 	enum attr_idn idn, u8 index, u8 selector, u32 *attr_val);
++int ufshcd_exec_dev_cmd(struct ufs_hba *hba, enum dev_cmd_type cmd_type,
++		int timeout);
++int ufshcd_comp_scsi_upiu(struct ufs_hba *hba, struct ufshcd_lrb *lrbp);
++int ufshcd_map_sg(struct ufs_hba *hba, struct ufshcd_lrb *lrbp);
++int ufshcd_query_flag_retry(struct ufs_hba *hba,
++	enum query_opcode opcode, enum flag_idn idn, bool *flag_res);
+ int ufshcd_query_descriptor_retry(struct ufs_hba *hba, enum query_opcode opcode,
+ 	enum desc_idn idn, u8 index, u8 selector, u8 *desc_buf, int *buf_len);
+ 
++void ufshcd_hold_all(struct ufs_hba *hba);
++void ufshcd_release_all(struct ufs_hba *hba);
++
+ int ufshcd_hold(struct ufs_hba *hba, bool async);
+ void ufshcd_release(struct ufs_hba *hba, bool no_sched);
+ int ufshcd_wait_for_doorbell_clr(struct ufs_hba *hba, u64 wait_timeout_us);
+diff --git a/include/linux/blkdev.h b/include/linux/blkdev.h
+index d62157956..66b8114cb 100644
+--- a/include/linux/blkdev.h
++++ b/include/linux/blkdev.h
+@@ -621,6 +621,8 @@ struct request_queue {
+ 
+ 	struct work_struct	release_work;
+ 
++	bool			turbo_write_dev;
++
+ #define BLK_MAX_WRITE_HINTS	5
+ 	u64			write_hints[BLK_MAX_WRITE_HINTS];
+ };
+diff --git a/include/uapi/scsi/ufs/ufs.h b/include/uapi/scsi/ufs/ufs.h
+index 0e7bb9d93..a1f1b5621 100644
+--- a/include/uapi/scsi/ufs/ufs.h
++++ b/include/uapi/scsi/ufs/ufs.h
+@@ -14,6 +14,10 @@ enum flag_idn {
+ 	QUERY_FLAG_IDN_RESERVED2		= 0x07,
+ 	QUERY_FLAG_IDN_FPHYRESOURCEREMOVAL      = 0x08,
+ 	QUERY_FLAG_IDN_BUSY_RTC			= 0x09,
++	QUERY_FLAG_IDN_TW_EN			= 0x0E,
++	QUERY_FLAG_IDN_TW_BUF_FLUSH_EN		= 0x0F,
++	QUERY_FLAG_IDN_TW_FLUSH_DURING_HIBERN	= 0x10,
++	QUERY_FLAG_IDN_HPB_RESET		= 0x11,
+ };
+ 
+ /* Attribute idn for Query requests */
+@@ -37,6 +41,11 @@ enum attr_idn {
+ 	QUERY_ATTR_IDN_CNTX_CONF		= 0x10,
+ 	QUERY_ATTR_IDN_CORR_PRG_BLK_NUM		= 0x11,
+ 	QUERY_ATTR_IDN_REF_CLK_GATING_WAIT_TIME	= 0x17,
++	QUERY_ATTR_IDN_TW_FLUSH_STATUS		= 0x1C,
++	QUERY_ATTR_IDN_TW_BUF_SIZE		= 0x1D,
++	QUERY_ATTR_IDN_TW_BUF_LIFETIME_EST	= 0x1E,
++	QUERY_ATTR_CUR_TW_BUF_SIZE		= 0x1F,
++	QUERY_ATTR_IDN_SUP_VENDOR_OPTIONS	= 0xFF,
+ };
+ 
+ #define QUERY_ATTR_IDN_REF_CLK_GATING_WAIT_TIME \

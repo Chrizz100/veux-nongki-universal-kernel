@@ -2,9 +2,11 @@
 
 config EXFAT_FS
 	tristate "exFAT filesystem support"
-	select BUFFER_HEAD
 	select NLS
-	select LEGACY_DIRECT_IO
+	# BUFFER_HEAD und LEGACY_DIRECT_IO sind erst ab Kernel 6.10+ eigene
+	# Kconfig-Symbole (Entkopplung von buffer_head/altem O_DIRECT-Pfad).
+	# In 4.14 gibt es beide Codepfade unbedingt eingebaut, ohne eigenes
+	# Symbol - die beiden select-Zeilen entfallen hier deshalb.
 	help
 	  This allows you to mount devices formatted with the exFAT file system.
 	  exFAT is typically used on SD-Cards or USB sticks.
