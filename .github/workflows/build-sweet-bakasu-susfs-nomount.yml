@@ -211,18 +211,6 @@ jobs:
           clang/bin/clang --version | head -1
 
       # ---------------------------------------------------------------
-      - name: BakaSU einbinden
-        working-directory: kernel
-        run: |
-          set -e
-          # Offizielles BakaSU-Setup: klont nach KernelSU/, legt Symlink +
-          # Eintraege in drivers/Makefile und drivers/Kconfig an.
-          REF="${{ inputs.bakasu_ref }}"
-          curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
-            | bash -s -- ${REF:-}
-          echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
-
-      # ---------------------------------------------------------------
       - name: SUSFS v2.4.0 (4.14) einbinden
         working-directory: kernel
         run: |
@@ -254,6 +242,23 @@ jobs:
           grep -n 'orig_flow' "$F"
 
       # ---------------------------------------------------------------
+      - name: BakaSU einbinden
+        working-directory: kernel
+        run: |
+          set -e
+          # Erst SUSFS (Patch + Inline-Hook-Verdrahtung) vollstaendig einbinden,
+          # danach BakaSU drueberlegen: so sieht BakaSUs Setup-Skript bereits
+          # die fertig verdrahteten Hook-Aufrufe/Extern-Deklarationen in
+          # fs/exec.c, fs/open.c usw., und die SUSFS-Kconfig-Optionen existieren
+          # schon, bevor BakaSUs eigene drivers/Kconfig-Ergaenzung passiert.
+          # Offizielles BakaSU-Setup: klont nach KernelSU/, legt Symlink +
+          # Eintraege in drivers/Makefile und drivers/Kconfig an.
+          REF="${{ inputs.bakasu_ref }}"
+          curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
+            | bash -s -- ${REF:-}
+          echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+
+      # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
         working-directory: kernel
         run: |
@@ -278,6 +283,7 @@ jobs:
           {
             echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set"
             echo "CONFIG_KSU=y"
+            echo "CONFIG_KSU_MANUAL_HOOK=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
             echo "CONFIG_KSU_SUSFS=y"
