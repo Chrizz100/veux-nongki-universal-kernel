@@ -1,0 +1,284 @@
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+index ceb61e30de44..d03367314a30 100644
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -666,3 +666,5 @@ config GPIO_TESTING_MODE
+ 	default n
+ 	help
+ 	  Enable driver for a simple testing mode detection
++
++source "drivers/misc/mi-memory/Kconfig"
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index a679efdd9a2f..652bab677df1 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -101,3 +101,4 @@ obj-$(CONFIG_OKL4_LINK_SHBUF)    += okl4-link-shbuf.o
+ obj-$(CONFIG_SPI_XIAOMI_TP) += spi-xiaomi-tp.o
+ obj-$(CONFIG_LDO_WL2866D)     += wl2866d.o
+ obj-$(CONFIG_GPIO_TESTING_MODE)     += gpio-testing-mode.o
++obj-y += mi-memory/
+diff --git a/drivers/misc/mi-memory/mem_interface.c b/drivers/misc/mi-memory/mem_interface.c
+index 257762b19ec5..4b3f1bfd9e34 100755
+--- a/drivers/misc/mi-memory/mem_interface.c
++++ b/drivers/misc/mi-memory/mem_interface.c
+@@ -26,6 +26,11 @@ void set_ufs_hba_data(struct scsi_device *sdev)
+ 
+ struct ufs_hba *get_ufs_hba_data(void)
+ {
++	/* NULL until the first LUN has gone through ufshcd_slave_configure(),
++	 * which can be later than callers expect (e.g. no UFS LUN at all, as
++	 * on a non-UFS test boot) - never assume ufs_data_ptr is set. */
++	if (!ufs_data_ptr)
++		return NULL;
+ 	return ufs_data_ptr->hba;
+ }
+ 
+@@ -33,6 +38,8 @@ EXPORT_SYMBOL(get_ufs_hba_data);
+ 
+ struct scsi_device *get_ufs_sdev_data(void)
+ {
++	if (!ufs_data_ptr)
++		return NULL;
+ 	return ufs_data_ptr->sdev;
+ }
+ 
+@@ -45,25 +52,13 @@ struct ufs_data *get_ufs_data(void)
+ 
+ EXPORT_SYMBOL(get_ufs_data);
+ 
+-void ufsdbg_set_err_state(char *err_reason)
+-{
+-	int offset = 9;
+-
+-	ufs_data_ptr->ufs_err_state.err_occurred++;
+-#ifdef CONFIG_DEBUG_FS
+-    // For Compatible with Memory debugfs interface
+-    if(!ufs_data_ptr->hba->debugfs_files.err_occurred
+-       && (ufs_data_ptr->ufs_err_state.err_occurred > 0)){
+-        ufs_data_ptr->hba->debugfs_files.err_occurred = true;
+-    }
+-#endif
+-	while (offset) {
+-		memcpy(ufs_data_ptr->ufs_err_state.err_reason + offset, ufs_data_ptr->ufs_err_state.err_reason + offset - 1, 32);
+-		offset--;
+-	}
+-	memcpy(ufs_data_ptr->ufs_err_state.err_reason, err_reason, 32);
+-	dump_stack();
+-}
++/* NOTE: a same-named-but-differently-typed ufsdbg_set_err_state(char *) used
++ * to live here. It was never called from anywhere in this tree and its name
++ * collides with the real, already-wired ufsdbg_set_err_state(struct ufs_hba *)
++ * in ufs-debugfs.c (6 call sites in ufshcd.c) - keeping both would be a
++ * duplicate-symbol link error. Removed as dead code; ufs_err_state in
++ * struct ufs_data is still populated elsewhere (mi_ufs_info.c's err_state/
++ * err_reason sysfs attrs just read whatever is already in it). */
+ 
+ /*obtain ddr size*/
+ u8 memblock_mem_size_in_gb(void)
+@@ -77,6 +72,11 @@ int ufshcd_read_desc(struct ufs_hba *hba, enum desc_idn desc_id, int desc_index,
+ {
+ 	int ret = 0;
+ 
++	/* No UFS LUN has registered yet (e.g. no real UFS controller, as on
++	 * a QEMU "-M virt" test boot) - hba is NULL, nothing to read. */
++	if (!hba)
++		return -ENODEV;
++
+ 	pm_runtime_get_sync(hba->dev);
+ 	ret = ufshcd_read_desc_param(hba, desc_id, desc_index, 0, buf, size);
+ 	pm_runtime_put_sync(hba->dev);
+@@ -94,6 +94,11 @@ int ufs_get_string_desc(struct ufs_hba *hba, void* buf, int size, enum device_de
+ 	int desc_len = QUERY_DESC_MAX_SIZE;
+ 	u8 *desc_buf;
+ 
++	/* Same rationale as ufshcd_read_desc() above: hba can genuinely be
++	 * NULL (no UFS LUN registered yet), and must not be dereferenced. */
++	if (!hba)
++		return -ENODEV;
++
+ 	desc_buf = kzalloc(QUERY_DESC_MAX_SIZE, GFP_ATOMIC);
+ 	if (!desc_buf)
+ 		return -ENOMEM;
+@@ -128,6 +133,17 @@ int ufs_read_desc_param(struct ufs_hba *hba, enum desc_idn desc_id, u8 desc_inde
+ 	if (param_size > 8)
+ 		return -EINVAL;
+ 
++	/* Same rationale as ufshcd_read_desc() above: hba can genuinely be
++	 * NULL (no UFS LUN registered yet, e.g. on a QEMU "-M virt" test
++	 * boot with no real UFS controller) and must not be dereferenced.
++	 * This is the crash this exact comment is here to prevent: without
++	 * this guard, every mi_ufs_info.c sysfs show() that reads a UFS
++	 * descriptor (dump_health_desc, dump_device_desc, the string
++	 * descriptors, ...) oopses the kernel the first time it's read
++	 * with no real UFS device present. */
++	if (!hba)
++		return -ENODEV;
++
+ 	pm_runtime_get_sync(hba->dev);
+ 	ret = ufshcd_read_desc_param(hba, desc_id, desc_index,
+ 				param_offset, desc_buf, param_size);
+diff --git a/drivers/misc/mi-memory/mi_ufs_info.c b/drivers/misc/mi-memory/mi_ufs_info.c
+index 3974bd6ebb51..42334759f419 100755
+--- a/drivers/misc/mi-memory/mi_ufs_info.c
++++ b/drivers/misc/mi-memory/mi_ufs_info.c
+@@ -67,11 +67,36 @@ static ssize_t dump_health_desc_show(struct device *dev, struct device_attribute
+ 
+ static DEVICE_ATTR_RO(dump_health_desc);
+ 
++/*
++ * ufs_get_serial() - read the UFS device's serial-number string descriptor.
++ *
++ * Not part of the sweet-r-oss release (dump_string_desc_serial_show() below
++ * called it with no definition anywhere in this tree); implemented here
++ * against the ufs_get_string_desc()/get_ufs_hba_data() helpers this file
++ * already uses elsewhere. NULL-safe: returns an empty string if no UFS LUN
++ * has registered yet (e.g. this sysfs file is read on a boot with no UFS
++ * controller at all) rather than dereferencing a NULL hba.
++ */
++static char *ufs_get_serial(void)
++{
++	static char serial[32];
++	struct ufs_hba *hba = get_ufs_hba_data();
++
++	serial[0] = '\0';
++	if (!hba)
++		return serial;
++
++	ufs_get_string_desc(hba, serial, sizeof(serial) - 1,
++		DEVICE_DESC_PARAM_SN, SD_ASCII_STD);
++
++	return serial;
++}
++
+ static ssize_t dump_string_desc_serial_show(struct device *dev, struct device_attribute *attr, char *buf)
+ {
+     int ret = 0;
+     char *serial = ufs_get_serial();
+-	
++
+     ret = snprintf(buf, PAGE_SIZE, "serial:%s\n",serial);
+ 
+ 	return ret;
+@@ -162,6 +187,14 @@ static ssize_t show_hba_show(struct device *dev, struct device_attribute *attr,
+ 
+ 	struct ufs_hba *hba = get_ufs_hba_data();
+ 
++	/* Unlike dump_health_desc/dump_device_desc, this show() reads hba's
++	 * own fields directly rather than going through ufs_read_desc_param(),
++	 * so it needs its own guard: no UFS LUN registered yet (e.g. no real
++	 * UFS controller, as on a QEMU "-M virt" test boot) means hba is
++	 * NULL here. */
++	if (!hba)
++		return snprintf(buf, PAGE_SIZE, "no UFS device registered yet\n");
++
+ 	count += snprintf((buf + count), PAGE_SIZE, "hba->outstanding_tasks = 0x%x\n", (u32)hba->outstanding_tasks);
+ 	count += snprintf((buf + count), PAGE_SIZE, "hba->outstanding_reqs = 0x%x\n", (u32)hba->outstanding_reqs);
+ 
+@@ -692,6 +725,11 @@ static ssize_t hr_show(struct device *dev, struct device_attribute *attr, char *
+ 
+ 	sdev = get_ufs_sdev_data();
+ 
++	/* No UFS LUN registered yet (e.g. no real UFS controller, as on a
++	 * QEMU "-M virt" test boot) - sdev is NULL, nothing to query. */
++	if (!sdev)
++		return snprintf(buf, PAGE_SIZE, "no UFS device registered yet\n");
++
+ 	scsi_autopm_get_device(sdev);
+ 
+ 	hr =  kzalloc(len, GFP_KERNEL);
+diff --git a/drivers/scsi/ufs/ufshcd.c b/drivers/scsi/ufs/ufshcd.c
+index ca8ea605844c..358bf75f2ce3 100644
+--- a/drivers/scsi/ufs/ufshcd.c
++++ b/drivers/scsi/ufs/ufshcd.c
+@@ -51,6 +51,9 @@
+ #include "unipro.h"
+ #include "ufs-debugfs.h"
+ #include "ufs-qcom.h"
++#if defined(CONFIG_MI_MEMORY_SYSFS)
++#include "../../misc/mi-memory/mem_interface.h"
++#endif
+ 
+ #ifdef CONFIG_DEBUG_FS
+ 
+@@ -4621,7 +4624,7 @@ EXPORT_SYMBOL(ufshcd_map_desc_id_to_length);
+  *
+  * Return 0 in case of success, non-zero otherwise
+  */
+-static int ufshcd_read_desc_param(struct ufs_hba *hba,
++int ufshcd_read_desc_param(struct ufs_hba *hba,
+ 				  enum desc_idn desc_id,
+ 				  int desc_index,
+ 				  u8 param_offset,
+@@ -4690,7 +4693,16 @@ static int ufshcd_read_desc_param(struct ufs_hba *hba,
+ 	return ret;
+ }
+ 
+-static inline int ufshcd_read_desc(struct ufs_hba *hba,
++/*
++ * Renamed from ufshcd_read_desc() to ufshcd_read_desc_internal(): with
++ * CONFIG_MI_MEMORY_SYSFS, this file also includes mem_interface.h, which
++ * declares its own (externally exported, differently-behaved) global
++ * "int ufshcd_read_desc(...)" - keeping both under the same name is a
++ * static-vs-non-static redeclaration error for this one and would otherwise
++ * be a duplicate-symbol link error once this one stopped being "static".
++ * Purely a local rename; only called from this file (3 call sites below).
++ */
++static inline int ufshcd_read_desc_internal(struct ufs_hba *hba,
+ 				   enum desc_idn desc_id,
+ 				   int desc_index,
+ 				   u8 *buf,
+@@ -4703,12 +4715,12 @@ static inline int ufshcd_read_power_desc(struct ufs_hba *hba,
+ 					 u8 *buf,
+ 					 u32 size)
+ {
+-	return ufshcd_read_desc(hba, QUERY_DESC_IDN_POWER, 0, buf, size);
++	return ufshcd_read_desc_internal(hba, QUERY_DESC_IDN_POWER, 0, buf, size);
+ }
+ 
+ int ufshcd_read_device_desc(struct ufs_hba *hba, u8 *buf, u32 size)
+ {
+-	return ufshcd_read_desc(hba, QUERY_DESC_IDN_DEVICE, 0, buf, size);
++	return ufshcd_read_desc_internal(hba, QUERY_DESC_IDN_DEVICE, 0, buf, size);
+ }
+ 
+ /**
+@@ -4722,12 +4734,12 @@ int ufshcd_read_device_desc(struct ufs_hba *hba, u8 *buf, u32 size)
+  * Return 0 in case of success, non-zero otherwise
+  */
+ #define ASCII_STD true
+-static int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
++int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
+ 				   u8 *buf, u32 size, bool ascii)
+ {
+ 	int err = 0;
+ 
+-	err = ufshcd_read_desc(hba,
++	err = ufshcd_read_desc_internal(hba,
+ 				QUERY_DESC_IDN_STRING, desc_index, buf, size);
+ 
+ 	if (err) {
+@@ -6215,6 +6227,9 @@ static int ufshcd_slave_configure(struct scsi_device *sdev)
+ 			hba->sdev_ufs_lu[sdev->lun] = sdev;
+ 	}
+ #endif
++#if defined(CONFIG_MI_MEMORY_SYSFS)
++	set_ufs_hba_data(sdev);
++#endif
+ 
+ 	blk_queue_update_dma_pad(q, PRDT_DATA_BYTE_COUNT_PAD - 1);
+ 	blk_queue_max_segment_size(q, PRDT_DATA_BYTE_COUNT_MAX);
+diff --git a/drivers/scsi/ufs/ufshcd.h b/drivers/scsi/ufs/ufshcd.h
+index aa3efd63294f..a2ba4e872593 100644
+--- a/drivers/scsi/ufs/ufshcd.h
++++ b/drivers/scsi/ufs/ufshcd.h
+@@ -1374,6 +1374,10 @@ int ufshcd_query_flag_retry(struct ufs_hba *hba,
+ 	enum query_opcode opcode, enum flag_idn idn, bool *flag_res);
+ int ufshcd_query_descriptor_retry(struct ufs_hba *hba, enum query_opcode opcode,
+ 	enum desc_idn idn, u8 index, u8 selector, u8 *desc_buf, int *buf_len);
++int ufshcd_read_desc_param(struct ufs_hba *hba, enum desc_idn desc_id,
++	int desc_index, u8 param_offset, u8 *param_read_buf, u8 param_size);
++int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
++	u8 *buf, u32 size, bool ascii);
+ 
+ void ufshcd_hold_all(struct ufs_hba *hba);
+ void ufshcd_release_all(struct ufs_hba *hba);

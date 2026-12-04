@@ -69,6 +69,7 @@ jobs:
             sweet/rtmm
             sweet/migt
             sweet/ufs-feature
+            sweet/mi-memory
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -179,6 +180,31 @@ jobs:
           git commit -qm "drivers: MILLET/RTMM/MI_RECLAIM/MIGT/UFS-Feature einbinden"
 
       # ---------------------------------------------------------------
+      - name: mi-memory einbinden (DRAM-Groesse + UFS-Vendor/Health-Sysfs)
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss liefert drivers/misc/mi-memory/{mem_interface.c,
+          # mem_interface.h,mi_ufs_info.c} bereits mit, aber komplett unverdrahtet
+          # (kein Makefile/Kconfig-Eintrag) - eine fuer "orphaned OSS code" typische
+          # Luecke (im Original enthielt die Datei zudem eine tote, mit
+          # ufs-debugfs.c namensgleiche Funktion, die beim Verdrahten einen
+          # Linkfehler ausgeloest haette; siehe Patch). Die fehlenden Registrierungs-
+          # /Sysfs-Dateien (mv.c, mi_memory_sysfs.c, mi_dram_info.c) stammen,
+          # analog zu MILLET/RTMM/MIGT, aus riarumoda/android_kernel_xiaomi_sm6150
+          # (lineage-24.0) und wurden an die hba-Parameter-Signatur unseres
+          # (neueren) mem_interface.c angepasst. Alle hba/sdev-Zugriffe sind
+          # NULL-sicher (per QEMU "-M virt"-Boot ohne reales UFS-Geraet verifiziert,
+          # siehe Kommentare in mem_interface.c/mi_ufs_info.c).
+          cp ../repo/sweet/mi-memory/mi_dram_info.c ../repo/sweet/mi-memory/mi_memory_sysfs.c \
+             ../repo/sweet/mi-memory/mi_memory_sysfs.h ../repo/sweet/mi-memory/mv.c \
+             ../repo/sweet/mi-memory/mv.h ../repo/sweet/mi-memory/Kconfig \
+             ../repo/sweet/mi-memory/Makefile drivers/misc/mi-memory/
+          git apply --whitespace=nowarn ../repo/sweet/patches/0007-mi-memory-hooks.patch
+          git add -A
+          git commit -qm "drivers: mi-memory (DRAM-Groesse + UFS-Vendor/Health-Sysfs) einbinden"
+
+      # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
         run: |
           git clone --depth=1 "$CLANG_REPO" clang
@@ -275,6 +301,7 @@ jobs:
             echo "CONFIG_UFSHPB=y"
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
+            echo "CONFIG_MI_MEMORY_SYSFS=y"
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 

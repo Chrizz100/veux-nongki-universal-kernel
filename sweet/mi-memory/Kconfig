@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Mi memory info
+#
+config MI_MEMORY_SYSFS
+	tristate "show memory info"
+	default n
+	help
+	  This adds support for mi memory info: a /sys/class/mi_memory
+	  attribute tree (DRAM size, UFS health/vendor descriptors) and a
+	  one-line /proc/mv summary. Purely a read-only reporting interface
+	  over the existing UFS descriptor-read helpers in mem_interface.c;
+	  it adds no new I/O paths.
