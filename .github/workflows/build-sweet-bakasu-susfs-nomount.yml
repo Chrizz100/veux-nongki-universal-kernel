@@ -62,7 +62,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           path: repo
-          sparse-checkout: sweet/patches
+          sparse-checkout: |
+            sweet/patches
+            sweet/exfat-backport
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -100,6 +102,30 @@ jobs:
             ../repo/sweet/patches/0002-gsi-genksyms-packed-params.patch
           git add -A
           git commit -qm "gsi: __packed aus Parametertypen (genksyms)"
+
+      # ---------------------------------------------------------------
+      - name: exFAT-Treiber einbinden (ersetzt Vendor-exfat.ko)
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss liefert keinen fs/exfat-Quellcode; MIUI/HyperOS nutzt
+          # stattdessen ein geschlossenes Vendor-Modul (exfat.ko), das wegen
+          # CONFIG_MODVERSIONS beim Laden auf einem selbst gebauten Kernel
+          # mit "disagrees about version of symbol" abgelehnt wird (gleiche
+          # Ursache wie bei den anderen Vendor-Modulen). Fester Einbau des
+          # echten Upstream-Treibers macht das Vendor-Modul ueberfluessig.
+          # Quelle und Begruendung: ../repo/sweet/exfat-backport/README.md
+          mkdir -p fs/exfat
+          cp ../repo/sweet/exfat-backport/*.c ../repo/sweet/exfat-backport/*.h \
+             ../repo/sweet/exfat-backport/Kconfig ../repo/sweet/exfat-backport/Makefile \
+             fs/exfat/
+          grep -q 'source "fs/exfat/Kconfig"' fs/Kconfig || \
+            sed -i '/source "fs\/ntfs\/Kconfig"/a source "fs/exfat/Kconfig"' fs/Kconfig
+          grep -q 'CONFIG_EXFAT_FS)\s*+= exfat/' fs/Makefile || \
+            sed -i '/obj-\$(CONFIG_FAT_FS)\s*+= fat\//a obj-$(CONFIG_EXFAT_FS)\t\t+= exfat/' fs/Makefile
+          grep -n 'exfat' fs/Kconfig fs/Makefile
+          git add -A
+          git commit -qm "fs: exFAT-Upstream-Treiber einbinden (ersetzt Vendor-exfat.ko)"
 
       # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
@@ -188,6 +214,8 @@ jobs:
             echo "CONFIG_KSU_SUSFS_OPEN_REDIRECT=y"
             echo "CONFIG_KSU_SUSFS_SUS_MAP=y"
             echo "CONFIG_NOMOUNT=y"
+            echo "CONFIG_EXFAT_FS=y"
+            echo "CONFIG_EXFAT_DEFAULT_IOCHARSET=\"utf8\""
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 
