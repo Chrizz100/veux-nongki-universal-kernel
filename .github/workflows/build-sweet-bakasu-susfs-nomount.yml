@@ -24,6 +24,10 @@ on:
         description: "Kernel auf 4.14.190 upstreamen"
         type: boolean
         default: true
+      stock_boot_url:
+        description: "Optional: eigener Link zu boot.img oder ROM-Zip (leer = offizielles MIUI V14.0.9.0.TKFEUXM)"
+        required: false
+        default: ""
 
 env:
   # --- Quellen ---
@@ -45,6 +49,17 @@ env:
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
+  # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
+  # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
+  # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
+  STOCK_ROM_VERSION: V14.0.9.0.TKFEUXM
+  STOCK_ROM_FILE: miui_SWEETEEAGlobal_V14.0.9.0.TKFEUXM_79417d5d99_13.0.zip
+  STOCK_ROM_HOSTS: "bigota.d.miui.com cdnorg.d.miui.com bn.d.miui.com hugeota.d.miui.com"
+  # Build-Stempel des Stock-Kernels dieser Firmware (wie auf dem Geraet: uname -v)
+  STOCK_KERNEL_STAMP: "Tue Nov 21 06:37:52 UTC 2023"
+  # magiskboot (x86_64) aus der offiziellen Magisk-APK, gepinnt per SHA256
+  MAGISK_VERSION: v30.7
+  MAGISK_APK_SHA256: e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5
 
 jobs:
   build:
@@ -74,6 +89,7 @@ jobs:
             sweet/migt
             sweet/ufs-feature
             sweet/mi-memory
+            sweet/tools
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -415,6 +431,117 @@ jobs:
           echo "ZIP=$OUT" >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------
+      # boot.img: Stock-boot.img als Vorlage, nur der Kernel wird ersetzt.
+      # Ramdisk, dtb-Abschnitt (Header v2) und Header-Felder bleiben Stock.
+      - name: Stock-boot.img aus Cache
+        id: stockcache
+        uses: actions/cache@v4
+        with:
+          path: stock/boot.img
+          key: sweet-stock-boot-${{ env.STOCK_ROM_VERSION }}-${{ inputs.stock_boot_url || 'rom' }}
+
+      - name: Stock-boot.img holen
+        if: steps.stockcache.outputs.cache-hit != 'true'
+        env:
+          CUSTOM_URL: ${{ inputs.stock_boot_url }}
+        run: |
+          set -e
+          mkdir -p stock
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q remotezip
+          # Aus einem Zip (lokal oder per HTTP-Range) nur boot.img holen.
+          # zipfile prueft beim Lesen die CRC32 des Eintrags.
+          cat > /tmp/boot_aus_zip.py <<'PY'
+          import sys, zipfile
+          quelle, ziel = sys.argv[1], sys.argv[2]
+          if quelle.startswith("http"):
+              from remotezip import RemoteZip
+              z = RemoteZip(quelle, timeout=120)
+          else:
+              z = zipfile.ZipFile(quelle)
+          namen = [n for n in z.namelist() if n.rsplit("/", 1)[-1] == "boot.img"]
+          if not namen:
+              sys.exit("kein boot.img im Zip: " + ", ".join(z.namelist()[:40]))
+          with open(ziel, "wb") as f:
+              f.write(z.read(namen[0]))
+          print(f"boot.img aus {namen[0]} geholt")
+          PY
+          if [ -n "$CUSTOM_URL" ]; then
+            curl -fL --retry 4 --retry-all-errors -o /tmp/stock_dl "$CUSTOM_URL"
+            if [ "$(head -c 8 /tmp/stock_dl)" = "ANDROID!" ]; then
+              mv /tmp/stock_dl stock/boot.img
+            else
+              /tmp/venv/bin/python -I /tmp/boot_aus_zip.py /tmp/stock_dl stock/boot.img
+            fi
+          else
+            ok=0
+            for h in $STOCK_ROM_HOSTS; do
+              url="https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"
+              echo "Versuche $url"
+              if /tmp/venv/bin/python -I /tmp/boot_aus_zip.py "$url" stock/boot.img; then ok=1; break; fi
+            done
+            if [ $ok -ne 1 ]; then
+              # Fallback: ganzes ROM laden (ca. 4 GB) und MD5 pruefen
+              echo "::warning::HTTP-Range nicht moeglich, lade komplettes ROM"
+              sudo mkdir -p /mnt/rom && sudo chown "$USER" /mnt/rom
+              MD5="$(echo "$STOCK_ROM_FILE" | cut -d_ -f4)"
+              for h in $STOCK_ROM_HOSTS; do
+                if curl -fL --retry 3 -o /mnt/rom/rom.zip "https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"; then
+                  md5sum /mnt/rom/rom.zip | grep -q "^$MD5" && { ok=1; break; }
+                  echo "::warning::MD5 passt nicht ($h)"
+                fi
+              done
+              [ $ok -eq 1 ] || { echo "::error::Stock-ROM nicht ladbar"; exit 1; }
+              /tmp/venv/bin/python -I /tmp/boot_aus_zip.py /mnt/rom/rom.zip stock/boot.img
+              rm -f /mnt/rom/rom.zip
+            fi
+          fi
+          [ "$(head -c 8 stock/boot.img)" = "ANDROID!" ] || { echo "::error::Stock-boot.img ungueltig"; exit 1; }
+          ls -l stock/boot.img
+          sha256sum stock/boot.img
+
+      - name: boot.img packen (magiskboot) und pruefen
+        env:
+          CUSTOM_URL: ${{ inputs.stock_boot_url }}
+        run: |
+          set -e
+          B="$GITHUB_WORKSPACE/bootimg"
+          rm -rf "$B" && mkdir -p "$B/arbeit"
+          # magiskboot (x86_64) aus der gepinnten Magisk-APK
+          curl -fsSL --retry 4 -o "$B/magisk.apk" \
+            "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          echo "$MAGISK_APK_SHA256  $B/magisk.apk" | sha256sum -c -
+          unzip -p "$B/magisk.apk" lib/x86_64/libmagiskboot.so > "$B/magiskboot"
+          chmod 0755 "$B/magiskboot"
+          cp stock/boot.img "$B/stock-boot.img"
+          IMG="$GITHUB_WORKSPACE/kernel/out/arch/arm64/boot/Image.gz"
+
+          cd "$B/arbeit"
+          # -n: nichts entpacken/neu packen -> Ramdisk bleibt byte-identisch
+          "$B/magiskboot" unpack -n "$B/stock-boot.img"
+          ls -l
+          [ -s dtb ] || { echo "::error::Stock-boot.img ohne dtb-Abschnitt"; exit 1; }
+          [ ! -e kernel_dtb ] || { echo "::error::Stock-Kernel mit angehaengten DTBs - unerwartet"; exit 1; }
+          cp "$IMG" kernel
+          "$B/magiskboot" repack -n "$B/stock-boot.img" "$B/boot.img"
+
+          cd "$GITHUB_WORKSPACE"
+          python3 -I repo/sweet/tools/boot_pruefen.py "$B/boot.img" "$B/stock-boot.img" "$IMG" | tee "$B/pruefung.txt"
+          grep -q '^BOOT_PRUEFUNG=OK' "$B/pruefung.txt"
+          if ! grep '^Stock-Kernel:' "$B/pruefung.txt" | grep -qF "$STOCK_KERNEL_STAMP"; then
+            if [ -n "$CUSTOM_URL" ]; then
+              echo "::warning::Stock-boot.img stammt nicht aus $STOCK_ROM_VERSION (eigene Vorlage)"
+            else
+              echo "::error::Stock-Kernel passt nicht zu $STOCK_ROM_VERSION"; exit 1
+            fi
+          fi
+
+          BOOT="${ZIP%.zip}-boot.img"
+          cp "$B/boot.img" "$BOOT"
+          sha256sum "$ZIP" "$BOOT" | tee SHA256SUMS
+          echo "BOOT=$BOOT" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------
       - name: Artefakte hochladen
         if: always()
         uses: actions/upload-artifact@v4
@@ -422,6 +549,8 @@ jobs:
           name: sweet-kernel
           path: |
             *.zip
+            *-boot.img
+            SHA256SUMS
             kernel/out/arch/arm64/boot/Image*
             build.log
           if-no-files-found: warn
