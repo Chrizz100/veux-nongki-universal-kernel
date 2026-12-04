@@ -37,6 +37,10 @@ env:
   CLANG_REPO: https://github.com/kdrag0n/proton-clang
   # SUSFS-Backport-Patches (enthaelt susfs_patch_to_4.14.patch = SUSFS v2.4.0)
   SUSFS_REPO: https://github.com/JackA1ltman/NonGKI_Kernel_Build_2nd.git
+  # Kernel-API-Backports fuer BakaSU auf alten (4.14) Kerneln: path_umount(),
+  # strncpy_from_user_nofault, seccomp.filter_count. Existiert nur in diesem
+  # Fork (backport_patches.sh), nicht im JackA1ltman-Original.
+  BACKPORT_REPO: https://github.com/cyberc3dr/nGKI_Kernel_Build.git
   # NoMount
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   # AnyKernel3 zum Verpacken
@@ -257,6 +261,20 @@ jobs:
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
             | bash -s -- ${REF:-}
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+
+      # ---------------------------------------------------------------
+      - name: Kernel-API-Backports fuer BakaSU (path_umount, strncpy_from_user_nofault, seccomp)
+        working-directory: kernel
+        run: |
+          set -e
+          # Muss NACH "BakaSU einbinden" laufen: das Skript prueft gezielt
+          # drivers/kernelsu/ (existiert erst nach dem BakaSU-Setup), um zu
+          # entscheiden, ob strncpy_from_unsafe_user -> strncpy_from_user_nofault
+          # umbenannt werden muss. path_umount()/seccomp.filter_count werden
+          # unabhaengig davon ergaenzt, falls auf 4.14 noch nicht vorhanden.
+          git clone --depth=1 "$BACKPORT_REPO" ../backports
+          cp ../backports/Patches/backport_patches.sh .
+          bash backport_patches.sh
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
