@@ -219,11 +219,15 @@ jobs:
         working-directory: kernel
         run: |
           set -e
+          # Nur der SUSFS-Kernteil (fs/susfs.c, include/linux/susfs*.h, Kconfig)
+          # hier anwenden. Die Hook-Verdrahtung (susfs_inline_hook_patches.sh)
+          # kommt bewusst ERST NACH "BakaSU einbinden": ihr kernel/sys.c-Hunk
+          # (ksu_handle_setresuid) prueft gezielt, ob drivers/kernelsu/ bereits
+          # existiert - ohne BakaSU wird dieser Hook sonst stillschweigend
+          # uebersprungen und BakaSUs eigener Build-Check
+          # (inline_hook_check.mk: "You lost ksu_handle_setresuid hook") bricht
+          # den Kernel-Build ab.
           git clone --depth=1 "$SUSFS_REPO" ../susfs
-          # 1) Hook-Aufrufe in die Kernelquellen schreiben (Inline-Hook-Modus).
-          cp ../susfs/Patches/susfs_inline_hook_patches.sh .
-          bash susfs_inline_hook_patches.sh
-          # 2) SUSFS-Kernteil (fs/susfs.c, include/linux/susfs*.h, Kconfig) anwenden.
           cp ../susfs/Patches/Patch/susfs_patch_to_4.14.patch .
           # --fuzz erlaubt leichte Kontext-Abweichungen gegenueber Vendor-Tree.
           if ! patch -p1 --fuzz=3 < susfs_patch_to_4.14.patch; then
@@ -261,6 +265,18 @@ jobs:
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
             | bash -s -- ${REF:-}
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+
+      # ---------------------------------------------------------------
+      - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
+        working-directory: kernel
+        run: |
+          set -e
+          # Muss NACH "BakaSU einbinden" laufen: mehrere Hunks (u.a. der
+          # kernel/sys.c-Hunk fuer ksu_handle_setresuid) pruefen gezielt
+          # drivers/kernelsu/, um zu entscheiden, welche Hooks ueberhaupt
+          # noetig sind - ohne BakaSU werden sie sonst uebersprungen.
+          cp ../susfs/Patches/susfs_inline_hook_patches.sh .
+          bash susfs_inline_hook_patches.sh
 
       # ---------------------------------------------------------------
       - name: Kernel-API-Backports fuer BakaSU (path_umount, strncpy_from_user_nofault, seccomp)
