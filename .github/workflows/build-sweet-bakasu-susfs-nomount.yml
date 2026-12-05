@@ -110,6 +110,7 @@ jobs:
             sweet/ufs-feature
             sweet/mi-memory
             sweet/tools
+            sweet/mi-log
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
