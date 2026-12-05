@@ -584,6 +584,44 @@ jobs:
           echo "BOOT=$BOOT" >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------
+      - name: Diagnose - Stock-Kernel vs. neuer Kernel (Header, Konfiguration)
+        continue-on-error: true
+        run: |
+          set -e
+          D="$GITHUB_WORKSPACE/diag"; mkdir -p "$D"
+          # Stock-Kernel aus dem Stock-boot.img entpacken
+          python3 -I - stock/boot.img "$D/stock-Image" <<'PY'
+          import gzip, struct, sys
+          d = open(sys.argv[1], "rb").read()
+          ks, = struct.unpack_from("<I", d, 8)
+          page, = struct.unpack_from("<I", d, 36)
+          open(sys.argv[2], "wb").write(gzip.decompress(d[page:page + ks]))
+          PY
+          zcat kernel/out/arch/arm64/boot/Image.gz > "$D/neu-Image"
+          # arm64-Image-Header: text_offset, image_size (inkl. BSS), flags
+          python3 -I - "$D/stock-Image" "$D/neu-Image" <<'PY'
+          import struct, sys
+          for f in sys.argv[1:]:
+              d = open(f, "rb").read(64)
+              to, isz, fl = struct.unpack_from("<QQQ", d, 8)
+              print(f"{f.rsplit('/',1)[-1]:12s} Datei={len(open(f,'rb').read()):>10} "
+                    f"text_offset=0x{to:x} image_size={isz} (0x{isz:x}) flags=0x{fl:x}")
+          PY
+          # Eingebettete Konfiguration (CONFIG_IKCONFIG) aus dem Stock-Kernel
+          if kernel/scripts/extract-ikconfig "$D/stock-Image" > "$D/stock.config" 2>/dev/null && [ -s "$D/stock.config" ]; then
+            echo "Stock-Konfiguration gefunden: $(grep -c '^CONFIG_' "$D/stock.config") Optionen"
+            kernel/scripts/diffconfig "$D/stock.config" kernel/out/.config > "$D/diffconfig.txt" || true
+            echo "Unterschiede gesamt: $(wc -l < "$D/diffconfig.txt")"
+            echo "--- nur im Stock an (bei uns aus/fehlend), Auszug ---"
+            grep -E '^-|^ .* y -> n' "$D/diffconfig.txt" | head -150 || true
+          else
+            echo "Stock-Kernel hat keine eingebettete Konfiguration (CONFIG_IKCONFIG aus)"
+            rm -f "$D/stock.config"
+          fi
+          cp kernel/out/.config "$D/neu.config"
+          rm -f "$D/stock-Image" "$D/neu-Image"
+
+      # ---------------------------------------------------------------
       - name: Artefakte hochladen
         if: always()
         uses: actions/upload-artifact@v4
@@ -593,6 +631,7 @@ jobs:
             *.zip
             *-boot.img
             SHA256SUMS
+            diag/
             kernel/out/arch/arm64/boot/Image*
             build.log
           if-no-files-found: warn
