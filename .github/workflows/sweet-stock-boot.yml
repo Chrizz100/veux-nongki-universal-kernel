@@ -1,0 +1,56 @@
+name: sweet Stock-boot.img (Rettung)
+
+# Holt das originale boot.img aus dem offiziellen MIUI-ROM V14.0.9.0.TKFEUXM
+# (sweet_eea) und stellt es als Artefakt bereit - zum Zurueckflashen nach
+# einem Bootloop: fastboot flash boot boot.img
+
+on:
+  workflow_dispatch:
+
+env:
+  STOCK_ROM_VERSION: V14.0.9.0.TKFEUXM
+  STOCK_ROM_FILE: miui_SWEETEEAGlobal_V14.0.9.0.TKFEUXM_79417d5d99_13.0.zip
+  STOCK_ROM_HOSTS: "bigota.d.miui.com cdnorg.d.miui.com bn.d.miui.com hugeota.d.miui.com"
+  STOCK_KERNEL_STAMP: "Tue Nov 21 06:37:52 UTC 2023"
+
+jobs:
+  stock-boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: sweet/tools
+
+      - name: Stock-boot.img aus dem ROM holen
+        run: |
+          set -e
+          URLS=()
+          for h in $STOCK_ROM_HOSTS; do URLS+=("https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"); done
+          mkdir -p out
+          python3 -I sweet/tools/boot_aus_rom.py out/sweet-stock-boot-$STOCK_ROM_VERSION.img "${URLS[@]}"
+
+      - name: Pruefen (Header, Stock-Kernel)
+        run: |
+          set -e
+          python3 -I - out/sweet-stock-boot-$STOCK_ROM_VERSION.img "$STOCK_KERNEL_STAMP" <<'PY'
+          import gzip, struct, sys
+          d = open(sys.argv[1], "rb").read()
+          assert d[:8] == b"ANDROID!", "kein boot.img"
+          ks, = struct.unpack_from("<I", d, 8)
+          page, hv = struct.unpack_from("<II", d, 36)
+          k = gzip.decompress(d[page:page + ks])
+          i = k.find(b"Linux version ")
+          ver = k[i:k.find(b"\n", i)].decode(errors="replace")
+          print("Header-Version:", hv)
+          print(ver)
+          assert hv == 2, "Header-Version nicht 2"
+          assert sys.argv[2] in ver, "Stock-Kernel-Stempel passt nicht"
+          PY
+          cd out && sha256sum *.img | tee SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sweet-stock-boot
+          path: out/
+          retention-days: 30
