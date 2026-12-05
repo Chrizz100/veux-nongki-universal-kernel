@@ -578,6 +578,20 @@ jobs:
             fi
           fi
 
+          # Kontrolle: Stock-Kernel unveraendert durch dieselbe Pack-Kette.
+          # Byte-identisch zu Stock => das Packen ist nicht die Bootloop-Ursache.
+          mkdir -p "$B/kontrolle" && cd "$B/kontrolle"
+          "$B/magiskboot" unpack -n "$B/stock-boot.img" >/dev/null 2>&1
+          "$B/magiskboot" repack -n "$B/stock-boot.img" "$B/kontrolle-boot.img" >/dev/null 2>&1
+          cd "$GITHUB_WORKSPACE"
+          if cmp -s "$B/kontrolle-boot.img" "$B/stock-boot.img"; then
+            echo "KONTROLLE=byte-identisch zu Stock (Pack-Kette veraendert nichts)"
+          else
+            echo "KONTROLLE=ABWEICHUNG: $(cmp -l "$B/kontrolle-boot.img" "$B/stock-boot.img" | wc -l) Bytes verschieden"
+            cmp -l "$B/kontrolle-boot.img" "$B/stock-boot.img" | head -20 || true
+            cp "$B/kontrolle-boot.img" "${ZIP%.zip}-KONTROLLE-stockkernel-boot.img"
+          fi
+
           BOOT="${ZIP%.zip}-boot.img"
           cp "$B/boot.img" "$BOOT"
           sha256sum "$ZIP" "$BOOT" | tee SHA256SUMS
