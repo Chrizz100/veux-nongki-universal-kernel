@@ -680,7 +680,18 @@ jobs:
             rm -f "$D/stock.config"
           fi
           cp kernel/out/.config "$D/neu.config"
-          rm -f "$D/stock-Image" "$D/neu-Image"
+          # Symbolvergleich: was hat Xiaomis T-Kernel, was unserer nicht hat?
+          # (v.a. BPF-Helfer/-Features, die NetBpfLoad unter Android 13 braucht)
+          python3 -m venv /tmp/v2e && /tmp/v2e/bin/pip install -q git+https://github.com/marin-m/vmlinux-to-elf
+          /tmp/v2e/bin/kallsyms-finder "$D/stock-Image" > "$D/stock-kallsyms-roh.txt" 2>/dev/null || true
+          awk 'NF>=3 && $1 ~ /^[0-9a-fA-F]+$/ {print $3}' "$D/stock-kallsyms-roh.txt" | sort -u > "$D/stock-symbole.txt"
+          awk '{print $3}' kernel/out/System.map | sort -u > "$D/neu-symbole.txt"
+          comm -23 "$D/stock-symbole.txt" "$D/neu-symbole.txt" > "$D/nur-im-stock.txt"
+          comm -13 "$D/stock-symbole.txt" "$D/neu-symbole.txt" > "$D/nur-bei-uns.txt"
+          echo "Symbole Stock: $(wc -l < "$D/stock-symbole.txt"), neu: $(wc -l < "$D/neu-symbole.txt"), nur Stock: $(wc -l < "$D/nur-im-stock.txt")"
+          echo "--- nur im Stock, BPF/Netz-relevant ---"
+          grep -iE 'bpf|sk_storage|cgroup_sk|sock_ops|xdp|skb_.*(cgroup|uid|cookie)|ktime_get_boot|sockmap|devmap' "$D/nur-im-stock.txt" | head -150 || true
+          rm -f "$D/stock-Image" "$D/neu-Image" "$D/stock-kallsyms-roh.txt"
 
       # ---------------------------------------------------------------
       - name: Artefakte hochladen
