@@ -24,6 +24,14 @@ on:
         description: "Kernel auf 4.14.190 upstreamen"
         type: boolean
         default: true
+      with_mi_memory:
+        description: "mi-memory (DRAM/UFS-Sysfs) einbauen"
+        type: boolean
+        default: true
+      with_backports:
+        description: "Kernel-API-Backports fuer BakaSU (cyberc3dr) anwenden"
+        type: boolean
+        default: true
       stock_boot_url:
         description: "Optional: eigener Link zu boot.img oder ROM-Zip (leer = offizielles MIUI V14.0.9.0.TKFEUXM)"
         required: false
@@ -49,6 +57,8 @@ env:
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
+  # Variantenkennung fuer Dateinamen (Bootloop-Eingrenzung)
+  VARIANT: mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}
   # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
   # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
   # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
@@ -201,6 +211,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: mi-memory einbinden (DRAM-Groesse + UFS-Vendor/Health-Sysfs)
+        if: inputs.with_mi_memory
         working-directory: kernel
         run: |
           set -e
@@ -296,6 +307,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: Kernel-API-Backports fuer BakaSU (path_umount, strncpy_from_user_nofault, seccomp)
+        if: inputs.with_backports
         working-directory: kernel
         run: |
           set -e
@@ -333,7 +345,6 @@ jobs:
           {
             echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set"
             echo "CONFIG_KSU=y"
-            echo "CONFIG_KSU_MANUAL_HOOK=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
             echo "CONFIG_KSU_SUSFS=y"
@@ -357,7 +368,7 @@ jobs:
             echo "CONFIG_UFSHPB=y"
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
-            echo "CONFIG_MI_MEMORY_SYSFS=y"
+            if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
 
@@ -426,7 +437,7 @@ jobs:
             printf '%s\n' "split_boot;"
             printf '%s\n' "flash_boot;"
           } > anykernel.sh
-          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M).zip"
+          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M)-${VARIANT}.zip"
           zip -r9 "../$OUT" . -x '.git*'
           echo "ZIP=$OUT" >> "$GITHUB_ENV"
 
@@ -514,7 +525,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sweet-kernel
+          name: sweet-kernel-${{ env.VARIANT }}
           path: |
             *.zip
             *-boot.img
