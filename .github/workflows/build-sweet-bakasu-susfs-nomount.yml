@@ -189,6 +189,17 @@ jobs:
                         "\t/* Xiaomi: war zwischen DETACH und TEST_RUN und hat die\n"
                         "\t * Upstream-Nummern verschoben (NetBpfLoad: netbpfload-failed) */\n"
                         "\tBPF_GET_COMM_HASH = 0x1000,\n};")
+          # Gleicher Fehler bei den Helfer-IDs: FN(get_comm_hash_from_sk) steht
+          # hinter get_socket_uid (47) -> set_hash, setsockopt, skb_adjust_room,
+          # redirect_map ... sind um 1 verschoben; Androids Netzwerk-BPF-Programme
+          # rufen dann falsche Helfer auf und werden vom Verifier abgelehnt
+          # (NetBpfLoad: CRITICAL FAILURE). Xiaomi-Helfer ans Ende der Liste.
+          alt = "\tFN(get_socket_uid),\t\t\\\n\tFN(get_comm_hash_from_sk),\t\\\n"
+          assert s.count(alt) == 1, "bpf.h: get_comm_hash_from_sk-Position nicht gefunden"
+          s = s.replace(alt, "\tFN(get_socket_uid),\t\t\\\n")
+          end = "\tFN(sock_map_update),\t\t\\\n\n"
+          assert s.count(end) == 1, "bpf.h: Ende von __BPF_FUNC_MAPPER nicht gefunden"
+          s = s.replace(end, "\tFN(sock_map_update),\t\t\\\n\tFN(get_comm_hash_from_sk),\t\\\n\n")
           open(p, "w").write(s)
 
           p = "kernel/module.c"
@@ -202,6 +213,7 @@ jobs:
           open(p, "w").write(s)
           PY
           sed -n '/^enum bpf_cmd {/,/^};/p' include/uapi/linux/bpf.h
+          grep -n "FN(get_socket_uid)" -A8 include/uapi/linux/bpf.h
           git diff --stat
           git add -A
           git commit -qm "sweet: BPF-uapi-Nummern wie upstream, Vendor-Module trotz CRC-Abweichung laden"
