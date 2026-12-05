@@ -24,6 +24,15 @@ on:
         description: "Kernel auf 4.14.190 upstreamen"
         type: boolean
         default: true
+      minimal:
+        description: "Nur Stockquelle sweet-r-oss + defconfig (ohne Upstream/BakaSU/SUSFS/NoMount/MIUI-Extras) - Diagnose"
+        type: boolean
+        default: false
+      linker:
+        description: "Linker: bfd = GNU ld (wie Stock-Kernel), lld = LLVM ld.lld"
+        type: choice
+        options: [bfd, lld]
+        default: bfd
       with_mi_memory:
         description: "mi-memory (DRAM/UFS-Sysfs) einbauen"
         type: boolean
@@ -58,7 +67,7 @@ env:
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
   # Variantenkennung fuer Dateinamen (Bootloop-Eingrenzung)
-  VARIANT: mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}
+  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}
   # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
   # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
   # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
@@ -84,7 +93,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev build-essential \
-            device-tree-compiler cpio lz4 zip git ccache python3 lld
+            device-tree-compiler cpio lz4 zip git ccache python3 lld \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       # ---------------------------------------------------------------
       - name: Build-Repo auschecken (Patches)
@@ -115,7 +125,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: Upstream auf 4.14.190 (vorgefertigter Patch)
-        if: ${{ inputs.do_upstream }}
+        if: ${{ inputs.do_upstream && !inputs.minimal }}
         working-directory: kernel
         run: |
           # Xiaomi-Tree hat keine Stable-Historie -> kein git merge moeglich.
@@ -140,6 +150,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: exFAT-Treiber einbinden (ersetzt Vendor-exfat.ko)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -164,6 +175,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: MIUI-Scheduler-Hooks (MILLET/RTMM/MI_RECLAIM/MIGT) einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -211,7 +223,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: mi-memory einbinden (DRAM-Groesse + UFS-Vendor/Health-Sysfs)
-        if: inputs.with_mi_memory
+        if: ${{ inputs.with_mi_memory && !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -243,6 +255,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS v2.4.0 (4.14) einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -265,6 +278,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS-Hunk fdinfo.c an 4.14.190 anpassen
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -278,6 +292,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: BakaSU einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -295,6 +310,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -307,7 +323,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: Kernel-API-Backports fuer BakaSU (path_umount, strncpy_from_user_nofault, seccomp)
-        if: inputs.with_backports
+        if: ${{ inputs.with_backports && !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -322,6 +338,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -342,8 +359,11 @@ jobs:
           # angehaengte DTBs. Die DTBs aus sweet-r-oss (Android R) duerfen
           # deshalb NICHT an unseren Kernel angehaengt werden.
           sed -i '/^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE/d' "$CFG"
+          echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set" >> "$CFG"
+          if [ "${{ inputs.minimal }}" = "true" ]; then
+            echo "Minimal-Build: nur Stock-defconfig"; exit 0
+          fi
           {
-            echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set"
             echo "CONFIG_KSU=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
@@ -382,16 +402,21 @@ jobs:
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
+          # Linker: Stock-Kernel ist mit GNU ld gelinkt (binutils 2.27). LLD (System,
+          # v21) auf diesem 4.14-Tree ist der Hauptverdacht fuer den Sofort-Neustart
+          # (KASLR/RANDOMIZE_BASE-Relokationen) -> Standard jetzt GNU ld aus apt.
+          if [ "${{ inputs.linker }}" = "lld" ]; then KLD=ld.lld; else KLD=aarch64-linux-gnu-ld; fi
+          echo "Linker: $(command -v $KLD)"; $KLD --version | head -1
           # Host-Tools (scripts/unifdef.c u.a.) sind alter C-Code: neuere Runner-gcc
           # nutzen C23 ('constexpr' ist dort ein Schluesselwort) -> -std=gnu11.
           MAKE_ARGS=(-j"$(nproc)" O=out ARCH=arm64
-            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
+            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD="$KLD" HOSTCC=gcc HOSTCXX=g++
             HOSTCFLAGS="-fcommon -std=gnu11"
             CLANG_TRIPLE=aarch64-linux-gnu-
             CROSS_COMPILE=aarch64-linux-gnu-
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
-          if [ "${{ inputs.do_upstream }}" != "true" ]; then
+          if [ "${{ inputs.do_upstream && !inputs.minimal }}" != "true" ]; then
             MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
           make "${MAKE_ARGS[@]}" "$DEFCONFIG"
