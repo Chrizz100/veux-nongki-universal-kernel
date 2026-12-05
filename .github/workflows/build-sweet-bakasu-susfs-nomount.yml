@@ -124,6 +124,42 @@ jobs:
           head -5 Makefile
 
       # ---------------------------------------------------------------
+      - name: Linkerskript-Fix .bss.rtic (Sofort-Neustart-Ursache)
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss legt .bss.rtic (selinux_enforcing_boot) per Linkerskript
+          # HINTER _end. Abgebildet wird beim Start nur _text.._end -> erster
+          # Zugriff (enforcing_setup, Cmdline) stuerzt vor der Konsole ab:
+          # Mi-Logo 1-2 s, Neustart. GNU ld bricht mit "relocation truncated"
+          # ab, LLD linkt es stillschweigend. RTIC (Qualcomm-Hypervisor-Schutz)
+          # nutzt der Kernel hier nicht -> Variablen in die normale .bss,
+          # Start/End-Symbole bleiben (leer, innerhalb des Images) definiert.
+          python3 -I - <<'PY'
+          import re
+          p = "include/linux/init.h"
+          s = open(p).read()
+          alt = '#define __rticdata  __attribute__((section(".bss.rtic")))'
+          assert s.count(alt) == 1, "init.h: __rticdata nicht gefunden"
+          s = s.replace(alt, "/* sweet: .bss.rtic lag hinter _end -> normale .bss */\n#define __rticdata")
+          open(p, "w").write(s)
+
+          p = "arch/arm64/kernel/vmlinux.lds.S"
+          s = open(p).read()
+          blk = "\t.bss : {\t\t\t/* bss segment\t\t*/\n         RTIC_BSS\n\t}\n"
+          assert s.count(blk) == 1, "vmlinux.lds.S: RTIC-Block nicht gefunden"
+          s = s.replace(blk, "")
+          end = "\t__pecoff_data_size = ABSOLUTE(. - __initdata_begin);\n\t_end = .;\n"
+          assert s.count(end) == 1, "vmlinux.lds.S: _end nicht gefunden"
+          s = s.replace(end, "\tVMLINUX_SYMBOL(__bss_rtic_start) = .;\n\tVMLINUX_SYMBOL(__bss_rtic_end) = .;\n" + end)
+          open(p, "w").write(s)
+          PY
+          git diff --stat
+          echo "Nutzer von __rticdata/.bss.rtic:"; git grep -n "__rticdata\|bss\.rtic" || true
+          git add -A
+          git commit -qm "arm64: .bss.rtic nicht hinter _end (Sofort-Neustart beim Booten)"
+
+      # ---------------------------------------------------------------
       - name: Upstream auf 4.14.190 (vorgefertigter Patch)
         if: ${{ inputs.do_upstream && !inputs.minimal }}
         working-directory: kernel
@@ -422,6 +458,8 @@ jobs:
           make "${MAKE_ARGS[@]}" "$DEFCONFIG"
           make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
+          # Alles Belegte muss im abgebildeten Image (_text.._end) liegen
+          python3 -I ../repo/sweet/tools/vmlinux_pruefen.py out/vmlinux
 
       # ---------------------------------------------------------------
       - name: AnyKernel3-Zip packen
