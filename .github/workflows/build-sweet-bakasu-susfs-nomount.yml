@@ -160,6 +160,53 @@ jobs:
           git commit -qm "arm64: .bss.rtic nicht hinter _end (Sofort-Neustart beim Booten)"
 
       # ---------------------------------------------------------------
+      - name: Android-13-Fix BPF-uapi + Vendor-Module (Bootloop netbpfload-failed)
+        working-directory: kernel
+        run: |
+          set -e
+          # Belegt per pstore (Kernel bootete 10 s, dann init-Neustart
+          # "netbpfload-failed"): Xiaomi hat BPF_GET_COMM_HASH MITTEN in
+          # enum bpf_cmd eingefuegt -> ab Nr. 10 alle Befehle um 1 verschoben,
+          # BPF_MAP_GET_NEXT_ID landet bei BPF_PROG_GET_NEXT_ID. NetBpfLoad
+          # erkennt genau diesen "Xiaomi 4.14.180 uapi bug" und bricht unter
+          # Android T+ ab. Fix: Upstream-Nummern wiederherstellen, Xiaomi-
+          # Befehl bekommt eine eigene, kollisionsfreie Nummer.
+          #
+          # Zweiter Befund im selben Log: alle Vendor-Module (wlan, Audio,
+          # Fingerabdruck fpc1540 ...) scheitern an "disagrees about version
+          # of symbol module_layout" - sie sind gegen Xiaomis unveroeffent-
+          # lichten T-Kernel gebaut. CRC-Abweichung nur noch warnen, nicht
+          # ablehnen (sonst kein WLAN/Ton/Fingerabdruck).
+          python3 -I - <<'PY'
+          p = "include/uapi/linux/bpf.h"
+          s = open(p).read()
+          alt = "\tBPF_PROG_DETACH,\n\tBPF_GET_COMM_HASH,\n\tBPF_PROG_TEST_RUN,\n"
+          assert s.count(alt) == 1, "bpf.h: Xiaomi-Reihenfolge nicht gefunden"
+          s = s.replace(alt, "\tBPF_PROG_DETACH,\n\tBPF_PROG_TEST_RUN,\n")
+          end = "\tBPF_OBJ_GET_INFO_BY_FD,\n};"
+          assert s.count(end) == 1, "bpf.h: Ende von enum bpf_cmd nicht gefunden"
+          s = s.replace(end, "\tBPF_OBJ_GET_INFO_BY_FD,\n"
+                        "\t/* Xiaomi: war zwischen DETACH und TEST_RUN und hat die\n"
+                        "\t * Upstream-Nummern verschoben (NetBpfLoad: netbpfload-failed) */\n"
+                        "\tBPF_GET_COMM_HASH = 0x1000,\n};")
+          open(p, "w").write(s)
+
+          p = "kernel/module.c"
+          s = open(p).read()
+          alt = ('bad_version:\n\tpr_warn("%s: disagrees about version of symbol %s\\n",\n'
+                 '\t       info->name, symname);\n\treturn 0;\n}')
+          assert s.count(alt) == 1, "module.c: bad_version nicht gefunden"
+          s = s.replace(alt, 'bad_version:\n\tpr_warn("%s: disagrees about version of symbol %s (geladen)\\n",\n'
+                             '\t       info->name, symname);\n'
+                             '\t/* sweet: Vendor-Module stammen aus Xiaomis T-Kernel */\n\treturn 1;\n}')
+          open(p, "w").write(s)
+          PY
+          sed -n '/^enum bpf_cmd {/,/^};/p' include/uapi/linux/bpf.h
+          git diff --stat
+          git add -A
+          git commit -qm "sweet: BPF-uapi-Nummern wie upstream, Vendor-Module trotz CRC-Abweichung laden"
+
+      # ---------------------------------------------------------------
       - name: Upstream auf 4.14.190 (vorgefertigter Patch)
         if: ${{ inputs.do_upstream && !inputs.minimal }}
         working-directory: kernel
