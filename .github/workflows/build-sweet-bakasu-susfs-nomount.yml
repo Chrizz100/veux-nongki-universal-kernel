@@ -211,12 +211,54 @@ jobs:
                              '\t       info->name, symname);\n'
                              '\t/* sweet: Vendor-Module stammen aus Xiaomis T-Kernel */\n\treturn 1;\n}')
           open(p, "w").write(s)
+
+          # bpffs-Dateien bekommen sonst nur das generische Label fs_bpf ->
+          # network_stack darf die Tethering-Maps nicht lesen (avc: denied
+          # read write ... map_offload_tether_*). Backport von upstream
+          # "selinux: allow per-file labeling for bpffs" (Linux 4.20).
+          p = "security/selinux/hooks.c"
+          s = open(p).read()
+          alt = '\t    !strcmp(sb->s_type->name, "pstore") ||\n\t    !strcmp(sb->s_type->name, "binder") ||\n'
+          assert s.count(alt) == 1, "hooks.c: SE_SBGENFS-Liste nicht gefunden"
+          s = s.replace(alt, '\t    !strcmp(sb->s_type->name, "pstore") ||\n'
+                             '\t    !strcmp(sb->s_type->name, "bpf") ||\n'
+                             '\t    !strcmp(sb->s_type->name, "binder") ||\n')
+          open(p, "w").write(s)
+
+          # Firmware mit Kernel-Rechten lesen (upstream 581dd6983034,
+          # "firmware_loader: use kernel credentials when reading firmware").
+          # Sonst liest der Kernel die GPU-Firmware (a630_sqe, a618_gmu,
+          # a615_zap) mit den Rechten des ausloesenden Prozesses -> -13,
+          # erst der Umweg ueber ueventd klappt.
+          p = "drivers/base/firmware_class.c"
+          s = open(p).read()
+          alt = ("\tret = fw_get_filesystem_firmware(device, fw->priv);\n"
+                 "\tif (ret) {\n")
+          assert s.count(alt) == 1, "firmware_class.c: Aufruf nicht gefunden"
+          s = s.replace(alt,
+                 "\t/* sweet: mit Kernel-Credentials lesen (upstream 581dd6983034) */\n"
+                 "\tkern_cred = prepare_kernel_cred(NULL);\n"
+                 "\tif (!kern_cred) {\n\t\tret = -ENOMEM;\n\t\tgoto out;\n\t}\n"
+                 "\told_cred = override_creds(kern_cred);\n"
+                 "\tret = fw_get_filesystem_firmware(device, fw->priv);\n"
+                 "\trevert_creds(old_cred);\n"
+                 "\tput_cred(kern_cred);\n"
+                 "\tif (ret) {\n")
+          alt = "\tstruct firmware *fw = NULL;\n\tint ret;\n\n\tif (!firmware_p)\n"
+          assert s.count(alt) == 1, "firmware_class.c: Variablenblock nicht gefunden"
+          s = s.replace(alt, "\tstruct firmware *fw = NULL;\n"
+                             "\tconst struct cred *kern_cred, *old_cred;\n"
+                             "\tint ret;\n\n\tif (!firmware_p)\n")
+          if "#include <linux/cred.h>" not in s:
+              s = s.replace("#include <linux/security.h>\n",
+                            "#include <linux/security.h>\n#include <linux/cred.h>\n", 1)
+          open(p, "w").write(s)
           PY
           sed -n '/^enum bpf_cmd {/,/^};/p' include/uapi/linux/bpf.h
           grep -n "FN(get_socket_uid)" -A8 include/uapi/linux/bpf.h
           git diff --stat
           git add -A
-          git commit -qm "sweet: BPF-uapi-Nummern wie upstream, Vendor-Module trotz CRC-Abweichung laden"
+          git commit -qm "sweet: BPF-uapi wie upstream, Vendor-Module laden, bpffs-Labels, Firmware mit Kernel-Rechten"
 
       # ---------------------------------------------------------------
       - name: Upstream auf 4.14.190 (vorgefertigter Patch)
@@ -343,6 +385,31 @@ jobs:
           git apply --whitespace=nowarn ../repo/sweet/patches/0008-mi-memory-string-desc-null-fix.patch
           git add -A
           git commit -qm "drivers: mi-memory (DRAM-Groesse + UFS-Vendor/Health-Sysfs) einbinden"
+
+      # ---------------------------------------------------------------
+      - name: mi_exception_log einbinden (/dev/mi_exception_log fuer MIUI)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # MIUI 14 schreibt laufend nach /dev/mi_exception_log (Log auf dem
+          # Geraet: ~2200x "FileUtils: err open mi_exception_log errno=2");
+          # der Treiber fehlt in sweet-r-oss, im Stock-Kernel ist er drin.
+          mkdir -p drivers/misc/mi-log
+          cp ../repo/sweet/mi-log/mi_exception_log.c ../repo/sweet/mi-log/mi_exception_log.h \
+             ../repo/sweet/mi-log/Kconfig ../repo/sweet/mi-log/Makefile drivers/misc/mi-log/
+          echo 'obj-y += mi-log/' >> drivers/misc/Makefile
+          python3 -I - <<'PY'
+          p = "drivers/misc/Kconfig"
+          s = open(p).read()
+          i = s.rfind("endmenu")
+          assert i >= 0, "drivers/misc/Kconfig: endmenu nicht gefunden"
+          s = s[:i] + 'source "drivers/misc/mi-log/Kconfig"\n' + s[i:]
+          open(p, "w").write(s)
+          PY
+          tail -3 drivers/misc/Kconfig
+          git add -A
+          git commit -qm "drivers: mi_exception_log (MIUI-Ausnahmeprotokoll) einbinden"
 
       # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
@@ -485,6 +552,7 @@ jobs:
             echo "CONFIG_UFSHPB=y"
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
+            echo "CONFIG_MI_EXCEPTION_LOG=y"
             if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
