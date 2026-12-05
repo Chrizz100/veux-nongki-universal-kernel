@@ -208,9 +208,14 @@ jobs:
           alt = ('bad_version:\n\tpr_warn("%s: disagrees about version of symbol %s\\n",\n'
                  '\t       info->name, symname);\n\treturn 0;\n}')
           assert s.count(alt) == 1, "module.c: bad_version nicht gefunden"
-          s = s.replace(alt, 'bad_version:\n\tpr_warn("%s: disagrees about version of symbol %s (geladen)\\n",\n'
+          s = s.replace(alt, 'bad_version:\n'
+                             '\t/* sweet: Vendor-Module stammen aus Xiaomis T-Kernel -> laden;\n'
+                             '\t * Einzelmeldung nur noch als Debug, einmal als Warnung. */\n'
+                             '\tpr_debug("%s: disagrees about version of symbol %s (geladen)\\n",\n'
                              '\t       info->name, symname);\n'
-                             '\t/* sweet: Vendor-Module stammen aus Xiaomis T-Kernel */\n\treturn 1;\n}')
+                             '\tpr_warn_once("sweet: Vendor-Module mit abweichenden Symbol-CRCs werden geladen (z.B. %s/%s)\\n",\n'
+                             '\t\t     info->name, symname);\n'
+                             '\treturn 1;\n}')
           open(p, "w").write(s)
 
           # bpffs-Dateien bekommen sonst nur das generische Label fs_bpf ->

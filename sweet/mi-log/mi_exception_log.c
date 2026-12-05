@@ -122,6 +122,18 @@ static const struct file_operations exception_log_fops = {
 	.write_iter = exception_log_write_iter,
 };
 
+/*
+ * sweet: Ohne eigene ueventd-Regel legt devtmpfs den Knoten mit 0600 root an,
+ * MIUI scheitert dann mit errno=13. Zugriff regelt SELinux (Typ
+ * mi_exception_log ist in der MIUI-Policy vorhanden).
+ */
+static char *exception_log_devnode(struct device *dev, umode_t *mode)
+{
+	if (mode)
+		*mode = 0666;
+	return NULL;
+}
+
 static int __init mi_exception_log_init(void)
 {
 	struct device *device;
@@ -137,6 +149,7 @@ static int __init mi_exception_log_init(void)
 		pr_warn("Failed to create class.\n");
 		return PTR_ERR(exception_log_class);
 	}
+	exception_log_class->devnode = exception_log_devnode;
 	tmp_exception_log_dev->devt = MKDEV(exception_log_major, 0);
 	device = device_create(exception_log_class, NULL, tmp_exception_log_dev->devt,
 			NULL, EXCEPTION_LOG_DEV_NAME);
