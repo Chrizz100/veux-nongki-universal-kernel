@@ -339,6 +339,8 @@ jobs:
              ../repo/sweet/mi-memory/mv.h ../repo/sweet/mi-memory/Kconfig \
              ../repo/sweet/mi-memory/Makefile drivers/misc/mi-memory/
           git apply --whitespace=nowarn ../repo/sweet/patches/0007-mi-memory-hooks.patch
+          # NULL-Pointer-Absturz beim Lesen von /proc/mv (SystemUI, ~29 s) beheben
+          git apply --whitespace=nowarn ../repo/sweet/patches/0008-mi-memory-string-desc-null-fix.patch
           git add -A
           git commit -qm "drivers: mi-memory (DRAM-Groesse + UFS-Vendor/Health-Sysfs) einbinden"
 
