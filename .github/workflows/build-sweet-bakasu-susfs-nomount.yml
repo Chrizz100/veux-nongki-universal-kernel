@@ -507,6 +507,34 @@ jobs:
           bash backport_patches.sh
 
       # ---------------------------------------------------------------
+      - name: fgetpriority fest einbinden (built-in, getpriority-Hiding)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # getpriority()-Hiding (backslashxx/aerath-stuff), fest in den Kernel
+          # statt als loses Modul. So entsteht kein /data/adb/modules/fgetpriority
+          # -Ordner, den eine Root-Erkennung scannen koennte - wie bei veux.
+          FGP_REV=3a08277de65daf31cac7f1ce76cf648e1e9a86cb
+          git init -q ../fgetpriority
+          git -C ../fgetpriority remote add origin https://github.com/aerath-stuff/fgetpriority.git
+          git -C ../fgetpriority fetch -q --filter=blob:none --no-tags origin "$FGP_REV"
+          git -C ../fgetpriority checkout -q --detach "$FGP_REV"
+          test "$(git -C ../fgetpriority rev-parse HEAD)" = "$FGP_REV"
+          mkdir -p drivers/fgetpriority
+          cp ../fgetpriority/kernel/{Kconfig,Makefile,main.c,kernel.h,arch.h,arm64_branch_patch.h,routine.h,routine_kp.c,routine_raw.c} drivers/fgetpriority/
+          # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig \
+            || sed -i '/^endmenu/i source "drivers/fgetpriority/Kconfig"' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile \
+            || printf '\n# fgetpriority (getpriority hiding)\nobj-$(CONFIG_FGETPRIORITY) += fgetpriority/\n' >> drivers/Makefile
+          test -f drivers/fgetpriority/main.c
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile
+          git add -A
+          git commit -qm "drivers: fgetpriority built-in (getpriority-Hiding)"
+
+      # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
         if: ${{ !inputs.minimal }}
         working-directory: kernel
@@ -559,6 +587,7 @@ jobs:
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
             echo "CONFIG_MI_EXCEPTION_LOG=y"
+            echo "CONFIG_FGETPRIORITY=y"
             if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
           } >> "$CFG"
           echo "Ergaenzte Optionen:"; tail -20 "$CFG"
