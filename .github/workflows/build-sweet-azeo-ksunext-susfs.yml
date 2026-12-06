@@ -1,0 +1,336 @@
+name: Build sweet (manipvlator LOS base + KSU-Next + SUSFS)
+
+# Redmi Note 10 Pro (sweet / sweetin), SM6150 / Snapdragon 732G
+# Basis: manipvlator/los_kernel_xiaomi_sm6150 (LineageOS/CAF, Linux 4.14.357)
+#        - exakt der Baum, den AzeoLXC/Community fuer sweet nutzt.
+# Root:  In-Tree KernelSU (manipvlator setup.sh, Syscall-Table-Methode)
+# Hiding: In-Tree SUSFS (CONFIG_KSU_SUSFS_*)  |  KEIN NoMount (Community-Stack)
+#
+# boot.img: Stock-MIUI-boot.img (V14.0.9.0.TKFEUXM) als Vorlage, nur der Kernel
+# wird getauscht; Ramdisk + DTB bleiben MIUI-Stock (hoechste Boot-Chance auf MIUI).
+#
+# WICHTIG: Der Baum zielt auf AOSP-ROMs. Auf Stock-MIUI zuerst GEFAHRLOS testen:
+#   fastboot boot <boot.img>   (startet einmalig, flasht NICHT; Neustart = zurueck)
+
+on:
+  workflow_dispatch:
+    inputs:
+      los_branch:
+        description: "manipvlator LOS Branch/Commit (stable)"
+        required: false
+        default: "stable"
+      ksu_ref:
+        description: "manipvlator KernelSU setup.sh Argument"
+        required: false
+        default: "main"
+      stock_boot_url:
+        description: "Optional: eigener boot.img/ROM-Link (leer = MIUI V14.0.9.0.TKFEUXM)"
+        required: false
+        default: ""
+  push:
+    branches: [claude/susfs-before-bakasu-reorder]
+    paths:
+      - .github/workflows/build-sweet-azeo-ksunext-susfs.yml
+
+permissions:
+  contents: read
+
+env:
+  LOS_REPO: https://github.com/manipvlator/los_kernel_xiaomi_sm6150.git
+  LOS_BRANCH: stable
+  KSU_SETUP_URL: https://raw.githubusercontent.com/manipvlator/KernelSU/refs/heads/main/kernel/setup.sh
+  CLANG_URL: https://github.com/ZyCromerZ/Clang/releases/download/17.0.0-20230725-release/Clang-17.0.0-20230725.tar.gz
+  AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
+  # --- Stock-boot.img als Vorlage ---
+  STOCK_ROM_VERSION: V14.0.9.0.TKFEUXM
+  STOCK_ROM_FILE: miui_SWEETEEAGlobal_V14.0.9.0.TKFEUXM_79417d5d99_13.0.zip
+  STOCK_ROM_HOSTS: "bigota.d.miui.com cdnorg.d.miui.com bn.d.miui.com hugeota.d.miui.com"
+  MAGISK_VERSION: v30.7
+  MAGISK_APK_SHA256: e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - name: Build-Abhaengigkeiten
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev build-essential device-tree-compiler \
+            cpio lz4 zip unzip git ca-certificates curl wget aria2 jq python3 \
+            python-is-python3 libxml2 zlib1g-dev kmod libncurses5-dev openssl
+
+      - name: Build-Repo auschecken (sweet/tools)
+        uses: actions/checkout@v4
+        with:
+          path: repo
+          sparse-checkout: |
+            sweet/tools
+
+      - name: ZyCromerZ Clang 17 + Greenforce GCC
+        run: |
+          mkdir -p clang && cd clang
+          wget -q "$CLANG_URL" -O clang.tar.gz
+          tar -xzf clang.tar.gz
+          rm clang.tar.gz
+          cd ..
+          git clone --depth=1 https://github.com/greenforce-project/gcc-arm64 -b main gcc64
+          git clone --depth=1 https://github.com/greenforce-project/gcc-arm   -b main gcc32
+          echo "CLANG_PATH=$GITHUB_WORKSPACE/clang" >> "$GITHUB_ENV"
+          echo "GCC64_PATH=$GITHUB_WORKSPACE/gcc64" >> "$GITHUB_ENV"
+          echo "GCC32_PATH=$GITHUB_WORKSPACE/gcc32" >> "$GITHUB_ENV"
+          "$GITHUB_WORKSPACE/clang/bin/clang" --version | head -2
+
+      - name: Kernelquelle holen (manipvlator LOS sm6150)
+        run: |
+          git clone --depth=1 "$LOS_REPO" -b "${{ github.event.inputs.los_branch || env.LOS_BRANCH }}" kernel
+          cd kernel
+          echo "LOS HEAD: $(git rev-parse HEAD)"
+          head -5 Makefile
+
+      - name: KernelSU + SUSFS einbinden (manipvlator setup.sh)
+        working-directory: kernel
+        run: |
+          curl -LSs "$KSU_SETUP_URL" | bash -s "${{ github.event.inputs.ksu_ref || 'main' }}"
+          echo "KSU-Treiber:"; ls -ld drivers/kernelsu 2>/dev/null || { echo "::error::drivers/kernelsu fehlt nach setup.sh"; exit 1; }
+
+          # KernelSU-main kann ein neueres optionales SUSFS-UID-Filter-Kommando
+          # haben als die SUSFS-Header des Baums. Diesen Handler nur kompilieren,
+          # wenn die Kernel-Header das Kommando definieren (AzeoLXC-Guard).
+          python3 - <<'PY'
+          from pathlib import Path
+
+          source_path = Path("drivers/kernelsu/supercall/supercall.c")
+          source = source_path.read_text()
+          needle = "if (cmd == CMD_SUSFS_SET_SUS_PATH_UID_FILTER)"
+          start = source.find(needle)
+          if start < 0:
+              print("Kein SUSFS-UID-Filter-Handler gefunden - nichts zu schuetzen.")
+          else:
+              guard = "#ifdef CMD_SUSFS_SET_SUS_PATH_UID_FILTER"
+              if guard not in source[max(0, start - 160):start]:
+                  line_start = source.rfind("\n", 0, start) + 1
+                  brace = source.find("{", start)
+                  if brace < 0:
+                      raise SystemExit("Keine oeffnende Klammer fuer UID-Filter-Handler")
+                  depth = 0
+                  state = "code"
+                  index = brace
+                  end = None
+                  while index < len(source):
+                      char = source[index]
+                      next_char = source[index + 1] if index + 1 < len(source) else ""
+                      if state == "code":
+                          if char == "/" and next_char == "/":
+                              state = "line_comment"; index += 2; continue
+                          if char == "/" and next_char == "*":
+                              state = "block_comment"; index += 2; continue
+                          if char == '"':
+                              state = "string"
+                          elif char == "'":
+                              state = "char"
+                          elif char == "{":
+                              depth += 1
+                          elif char == "}":
+                              depth -= 1
+                              if depth == 0:
+                                  end = index + 1; break
+                      elif state == "line_comment":
+                          if char == "\n": state = "code"
+                      elif state == "block_comment":
+                          if char == "*" and next_char == "/":
+                              state = "code"; index += 2; continue
+                      elif state in ("string", "char"):
+                          if char == "\\":
+                              index += 2; continue
+                          if (state == "string" and char == '"') or (state == "char" and char == "'"):
+                              state = "code"
+                      index += 1
+                  if end is None:
+                      raise SystemExit("Keine schliessende Klammer fuer UID-Filter-Handler")
+                  source = (source[:line_start] + guard + "\n" + source[line_start:end]
+                            + "\n#endif" + source[end:])
+                  source_path.write_text(source)
+                  print("Optionalen SUSFS-UID-Filter-Handler gegen aeltere Header geschuetzt.")
+          PY
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          guard = "CMD_SUSFS_SET_SUS_PATH_UID_FILTER"
+          call_pattern = re.compile(
+              r"(?m)^(?P<indent>[ \t]*)susfs_parse_sus_path_app_strings\(\s*\)\s*;")
+          patched = 0
+          for source_path in Path("drivers/kernelsu").rglob("*.c"):
+              source = source_path.read_text()
+              def add_guard(match):
+                  indent = match.group("indent")
+                  call = match.group(0)[len(indent):]
+                  return f"{indent}#ifdef {guard}\n{indent}{call}\n{indent}#endif"
+              source, count = call_pattern.subn(add_guard, source)
+              if count:
+                  source_path.write_text(source)
+                  patched += count
+          print(f"Guarded {patched} optionale SUSFS-App-String-Parser-Aufruf(e).")
+          PY
+
+      - name: defconfig-Anpassungen
+        working-directory: kernel
+        run: |
+          CFG="arch/arm64/configs/vendor/sweet_defconfig"
+          [ -f "$CFG" ] || { echo "::error::$CFG fehlt im Baum"; ls arch/arm64/configs/vendor 2>/dev/null; exit 1; }
+          # Localversion stabil (kein -dirty/-g<hash>)
+          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-sweetksu"/' "$CFG" || true
+          grep -q '^CONFIG_LOCALVERSION=' "$CFG" || echo 'CONFIG_LOCALVERSION="-sweetksu"' >> "$CFG"
+          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/CONFIG_LOCALVERSION_AUTO=n/' "$CFG" || true
+          # Stock-boot hat separate DTBs -> KEINE angehaengten DTBs im Image.gz
+          sed -i '/^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE/d' "$CFG"
+          echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set" >> "$CFG"
+
+      - name: Kernel bauen (Image.gz, DTBs)
+        working-directory: kernel
+        run: |
+          export ARCH=arm64
+          export PATH="$CLANG_PATH/bin:$GCC64_PATH/bin:$GCC32_PATH/bin:$PATH"
+          export KBUILD_BUILD_USER=builder
+          export KBUILD_BUILD_HOST=sweet-ci
+          make O=out ARCH=arm64 vendor/sweet_defconfig
+          scripts/config --file out/.config \
+            -e CONFIG_KSU \
+            -e CONFIG_KSU_TAMPER_SYSCALL_TABLE \
+            -e CONFIG_KSU_SUSFS \
+            -e CONFIG_KSU_SUSFS_SUS_PATH \
+            -e CONFIG_KSU_SUSFS_SUS_MOUNT \
+            -e CONFIG_KSU_SUSFS_SUS_KSTAT \
+            -e CONFIG_KSU_SUSFS_TRY_UMOUNT \
+            -e CONFIG_KSU_SUSFS_SPOOF_UNAME \
+            -e CONFIG_KSU_SUSFS_ENABLE_LOG \
+            -e CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            -e CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            -e CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+            -e CONFIG_KSU_SUSFS_SUS_MAP
+          make O=out ARCH=arm64 olddefconfig
+          for opt in KSU KSU_SUSFS KSU_SUSFS_SUS_PATH; do
+            grep -q "^CONFIG_$opt=y" out/.config || { echo "::error::CONFIG_$opt nicht aktiv"; exit 1; }
+          done
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            LLVM=1 LLVM_IAS=1 CC=clang LD="$CLANG_PATH/bin/ld.lld" \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE="$GCC64_PATH/bin/aarch64-elf-" \
+            CROSS_COMPILE_ARM32="$GCC32_PATH/bin/arm-eabi-"
+          echo "--- out/arch/arm64/boot ---"; ls -lh out/arch/arm64/boot/
+          echo "--- /proc/version-Banner des Baus ---"
+          zcat out/arch/arm64/boot/Image.gz | strings | grep -m1 '^Linux version ' || true
+
+      - name: Stock-boot.img aus Cache
+        id: stockcache
+        uses: actions/cache@v4
+        with:
+          path: stock/boot.img
+          key: sweet-stock-boot-${{ env.STOCK_ROM_VERSION }}-${{ github.event.inputs.stock_boot_url || 'rom' }}
+
+      - name: Stock-boot.img holen
+        if: steps.stockcache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        env:
+          CUSTOM_URL: ${{ github.event.inputs.stock_boot_url }}
+        run: |
+          mkdir -p stock
+          if [ -n "$CUSTOM_URL" ]; then
+            curl -fL --retry 4 --retry-all-errors -o /tmp/stock_dl "$CUSTOM_URL"
+            if [ "$(head -c 8 /tmp/stock_dl)" = "ANDROID!" ]; then
+              mv /tmp/stock_dl stock/boot.img
+            else
+              python3 -I -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.rsplit('/',1)[-1]=='boot.img']; open(sys.argv[2],'wb').write(z.read(n[0]))" /tmp/stock_dl stock/boot.img
+            fi
+          else
+            URLS=()
+            for h in $STOCK_ROM_HOSTS; do URLS+=("https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"); done
+            python3 -I repo/sweet/tools/boot_aus_rom.py stock/boot.img "${URLS[@]}" || {
+              echo "::error::Stock-boot.img nicht aus dem ROM ladbar. Alternativ stock_boot_url angeben."
+              exit 1; }
+          fi
+          [ "$(head -c 8 stock/boot.img)" = "ANDROID!" ] || { echo "::error::Stock-boot.img ungueltig"; exit 1; }
+          ls -l stock/boot.img; sha256sum stock/boot.img
+
+      - name: AnyKernel3-Zip packen (Kernel-only)
+        working-directory: kernel
+        run: |
+          git clone --depth=1 "$AK3_REPO" ../AnyKernel3
+          cd ../AnyKernel3
+          rm -rf .git modules patch ramdisk
+          IMG=../kernel/out/arch/arm64/boot/Image.gz
+          [ -f "$IMG" ] || { echo "::error::Image.gz fehlt"; ls -l ../kernel/out/arch/arm64/boot/; exit 1; }
+          [ ! -f ../kernel/out/arch/arm64/boot/Image.gz-dtb ] || { echo "::error::Image.gz-dtb entstanden - Stock hat keine angehaengten DTBs"; exit 1; }
+          gzip -t "$IMG"
+          python3 -I -c "import zlib,sys; d=zlib.decompressobj(31); d.decompress(open(sys.argv[1],'rb').read()); sys.exit(1 if d.unused_data else 0)" "$IMG" || { echo "::error::Image.gz hat angehaengte Daten (DTB?)"; exit 1; }
+          cp "$IMG" ./
+          rm -f dtbo.img dtbo
+          {
+            printf '%s\n' "properties() { '"
+            printf '%s\n' "kernel.string=sweet manipvlator-LOS KSU+SUSFS"
+            printf '%s\n' "do.devicecheck=1"
+            printf '%s\n' "do.modules=0"
+            printf '%s\n' "do.systemless=1"
+            printf '%s\n' "do.cleanup=1"
+            printf '%s\n' "do.cleanuponabort=1"
+            printf '%s\n' "device.name1=sweet"
+            printf '%s\n' "device.name2=sweetin"
+            printf '%s\n' "supported.versions="
+            printf '%s\n' "'; }"
+            printf '%s\n' "BLOCK=boot;"
+            printf '%s\n' "IS_SLOT_DEVICE=0;"
+            printf '%s\n' "RAMDISK_COMPRESSION=auto;"
+            printf '%s\n' ". tools/ak3-core.sh;"
+            printf '%s\n' "split_boot;"
+            printf '%s\n' "flash_boot;"
+          } > anykernel.sh
+          OUT="sweet-manipvlatorLOS-ksu-susfs-$(date +%Y%m%d-%H%M).zip"
+          zip -r9 "../$OUT" . -x '.git*'
+          echo "ZIP=$OUT" >> "$GITHUB_ENV"
+
+      - name: boot.img packen (magiskboot) und pruefen
+        run: |
+          B="$GITHUB_WORKSPACE/bootimg"
+          rm -rf "$B" && mkdir -p "$B/arbeit"
+          curl -fsSL --retry 4 -o "$B/magisk.apk" \
+            "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          echo "$MAGISK_APK_SHA256  $B/magisk.apk" | sha256sum -c -
+          unzip -p "$B/magisk.apk" lib/x86_64/libmagiskboot.so > "$B/magiskboot"
+          chmod 0755 "$B/magiskboot"
+          cp stock/boot.img "$B/stock-boot.img"
+          IMG="$GITHUB_WORKSPACE/kernel/out/arch/arm64/boot/Image.gz"
+
+          cd "$B/arbeit"
+          "$B/magiskboot" unpack -n "$B/stock-boot.img"
+          ls -l
+          [ -s dtb ] || { echo "::error::Stock-boot.img ohne dtb-Abschnitt"; exit 1; }
+          [ ! -e kernel_dtb ] || { echo "::error::Stock-Kernel mit angehaengten DTBs - unerwartet"; exit 1; }
+          cp "$IMG" kernel
+          "$B/magiskboot" repack -n "$B/stock-boot.img" "$B/boot.img"
+
+          cd "$GITHUB_WORKSPACE"
+          python3 -I repo/sweet/tools/boot_pruefen.py "$B/boot.img" "$B/stock-boot.img" "$IMG" | tee "$B/pruefung.txt" || true
+          BOOT="${ZIP%.zip}-boot.img"
+          cp "$B/boot.img" "$BOOT"
+          sha256sum "$ZIP" "$BOOT" | tee SHA256SUMS
+          echo "BOOT=$BOOT" >> "$GITHUB_ENV"
+
+      - name: Artefakte hochladen (AK3 + boot.img + Image + config)
+        uses: actions/upload-artifact@v4
+        with:
+          name: sweet-manipvlatorLOS-ksu-susfs-${{ github.run_id }}
+          path: |
+            ${{ env.ZIP }}
+            ${{ env.BOOT }}
+            SHA256SUMS
+            kernel/out/arch/arm64/boot/Image.gz
+            kernel/out/.config
+            bootimg/pruefung.txt
+          if-no-files-found: warn
+          retention-days: 14
