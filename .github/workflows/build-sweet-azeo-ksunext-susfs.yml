@@ -179,30 +179,43 @@ jobs:
           print(f"Guarded {patched} optionale SUSFS-App-String-Parser-Aufruf(e).")
           PY
 
-      - name: defconfig-Anpassungen
+      - name: defconfig-Anpassungen (Stock-Identitaet, Leaks schliessen)
         working-directory: kernel
         run: |
           CFG="arch/arm64/configs/vendor/sweet_defconfig"
           [ -f "$CFG" ] || { echo "::error::$CFG fehlt im Baum"; ls arch/arm64/configs/vendor 2>/dev/null; exit 1; }
-          # Localversion stabil (kein -dirty/-g<hash>)
-          sed -i 's/^CONFIG_LOCALVERSION=.*/CONFIG_LOCALVERSION="-sweetksu"/' "$CFG" || true
-          grep -q '^CONFIG_LOCALVERSION=' "$CFG" || echo 'CONFIG_LOCALVERSION="-sweetksu"' >> "$CFG"
-          sed -i 's/^CONFIG_LOCALVERSION_AUTO=y/CONFIG_LOCALVERSION_AUTO=n/' "$CFG" || true
+          # Fund A: uname OHNE "ksu"/"+" - stock-aehnlicher Suffix, AUTO aus.
+          sed -i '/^CONFIG_LOCALVERSION=/d' "$CFG"
+          echo 'CONFIG_LOCALVERSION="-perf-g7da93debc0ee"' >> "$CFG"
+          sed -i '/^CONFIG_LOCALVERSION_AUTO/d' "$CFG"
+          echo '# CONFIG_LOCALVERSION_AUTO is not set' >> "$CFG"
+          # Fund B: /proc/config.gz schliessen (sonst CONFIG_KSU=y per App lesbar).
+          sed -i '/^CONFIG_IKCONFIG_PROC/d' "$CFG"
+          echo '# CONFIG_IKCONFIG_PROC is not set' >> "$CFG"
+          # Fund C: Basis-Hook (BRANCH_LINK) behalten, KEIN Syscall-Table-Tamper.
+          sed -i '/^CONFIG_KSU_TAMPER_SYSCALL_TABLE/d' "$CFG"
+          echo '# CONFIG_KSU_TAMPER_SYSCALL_TABLE is not set' >> "$CFG"
+          grep -q '^CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y' "$CFG" || echo 'CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y' >> "$CFG"
           # Stock-boot hat separate DTBs -> KEINE angehaengten DTBs im Image.gz
           sed -i '/^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE/d' "$CFG"
           echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set" >> "$CFG"
+          echo "--- Identitaets-/Leak-relevante Zeilen ---"
+          grep -nE 'LOCALVERSION|IKCONFIG|TAMPER_SYSCALL|BRANCH_LINK' "$CFG"
 
       - name: Kernel bauen (Image.gz, DTBs)
         working-directory: kernel
         run: |
           export ARCH=arm64
           export PATH="$CLANG_PATH/bin:$GCC64_PATH/bin:$GCC32_PATH/bin:$PATH"
+          # Fund A: Build-Stempel wie MIUI-Stock (uname -v / user@host).
           export KBUILD_BUILD_USER=builder
-          export KBUILD_BUILD_HOST=sweet-ci
+          export KBUILD_BUILD_HOST=pangu-build-component-vendor-184490-m9bcb-rhc0d-0g9jx
+          export KBUILD_BUILD_VERSION=1
+          export KBUILD_BUILD_TIMESTAMP='Tue Nov 21 06:37:52 UTC 2023'
+          export SOURCE_DATE_EPOCH="$(date -u -d "$KBUILD_BUILD_TIMESTAMP" +%s)"
           make O=out ARCH=arm64 vendor/sweet_defconfig
           scripts/config --file out/.config \
             -e CONFIG_KSU \
-            -e CONFIG_KSU_TAMPER_SYSCALL_TABLE \
             -e CONFIG_KSU_SUSFS \
             -e CONFIG_KSU_SUSFS_SUS_PATH \
             -e CONFIG_KSU_SUSFS_SUS_MOUNT \
@@ -224,8 +237,18 @@ jobs:
             CROSS_COMPILE="$GCC64_PATH/bin/aarch64-elf-" \
             CROSS_COMPILE_ARM32="$GCC32_PATH/bin/arm-eabi-"
           echo "--- out/arch/arm64/boot ---"; ls -lh out/arch/arm64/boot/
-          echo "--- /proc/version-Banner des Baus ---"
-          zcat out/arch/arm64/boot/Image.gz | strings | grep -m1 '^Linux version ' || true
+          echo "--- kernel.release ---"; cat out/include/config/kernel.release
+          BANNER="$(zcat out/arch/arm64/boot/Image.gz | strings | grep -m1 '^Linux version ' || true)"
+          echo "--- Banner: $BANNER"
+          REL="$(cat out/include/config/kernel.release)"
+          case "$REL" in
+            *ksu*|*+*) echo "::error::uname verraet Custom/KSU: $REL"; exit 1 ;;
+          esac
+          echo "uname-Identitaet ok (kein ksu/+): $REL"
+          # /proc/config.gz darf nicht eingebaut sein
+          if zcat out/arch/arm64/boot/Image.gz | strings | grep -q 'IKCONFIG_PROC'; then
+            echo "::warning::IKCONFIG-Hinweis im Image gefunden"
+          fi
 
       - name: Stock-boot.img aus Cache
         id: stockcache
