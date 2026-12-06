@@ -567,6 +567,116 @@ jobs:
             | sh -s -- ${REF:-}
 
       # ---------------------------------------------------------------
+      # Bau-Identitaet: /proc/version und uname muessen wie der Stock-Kernel
+      # aussehen. Ein Custom-Kernel verraet sich sonst durch "-dirty", den
+      # Runner-Host (runner@runnervm...), eine Hobby-Toolchain (Proton clang /
+      # GNU ld Ubuntu) und einen frischen Zeitstempel - genau das, was Bank-
+      # RASPs (Axis) als Root/Tamper werten. veux tarnt das, sweet bisher nicht.
+      # Darum die Stock-boot.img hier (vor dem Bau) holen und ihre Kennung lesen.
+      - name: Stock-boot.img aus Cache
+        id: stockcache
+        uses: actions/cache@v4
+        with:
+          path: stock/boot.img
+          key: sweet-stock-boot-${{ env.STOCK_ROM_VERSION }}-${{ inputs.stock_boot_url || 'rom' }}
+
+      - name: Stock-boot.img holen
+        if: steps.stockcache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        env:
+          CUSTOM_URL: ${{ inputs.stock_boot_url }}
+        run: |
+          set -e
+          mkdir -p stock
+          if [ -n "$CUSTOM_URL" ]; then
+            curl -fL --retry 4 --retry-all-errors -o /tmp/stock_dl "$CUSTOM_URL"
+            if [ "$(head -c 8 /tmp/stock_dl)" = "ANDROID!" ]; then
+              mv /tmp/stock_dl stock/boot.img
+            else
+              python3 -I -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.rsplit('/',1)[-1]=='boot.img']; open(sys.argv[2],'wb').write(z.read(n[0]))" /tmp/stock_dl stock/boot.img
+            fi
+          else
+            # Nur Zip-Verzeichnis + boot.img-Eintrag per HTTP-Range (ca. 30-60 MB
+            # statt 3,7 GB); Stuecke mit Wiederholung, CRC32 wird geprueft.
+            URLS=()
+            for h in $STOCK_ROM_HOSTS; do URLS+=("https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"); done
+            python3 -I repo/sweet/tools/boot_aus_rom.py stock/boot.img "${URLS[@]}" || {
+              echo "::error::Stock-boot.img nicht aus dem ROM ladbar. Alternativ eigenen boot.img-Link im Feld stock_boot_url angeben."
+              exit 1; }
+          fi
+          [ "$(head -c 8 stock/boot.img)" = "ANDROID!" ] || { echo "::error::Stock-boot.img ungueltig"; exit 1; }
+          ls -l stock/boot.img
+          sha256sum stock/boot.img
+
+      - name: Stock-Kernel-Kennung auslesen (/proc/version-Vorlage)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          KVER="$(make -s kernelversion 2>/dev/null | tail -1)"
+          echo "Unsere KERNELVERSION: $KVER"
+          python3 -I - "$GITHUB_WORKSPACE/stock/boot.img" "$KVER" > /tmp/stockid.env <<'PY'
+          import gzip, struct, sys, re
+          boot = open(sys.argv[1], "rb").read()
+          kver = sys.argv[2]
+          ks, = struct.unpack_from("<I", boot, 8)
+          page, = struct.unpack_from("<I", boot, 36)
+          blob = boot[page:page + ks]
+          try:
+              img = gzip.decompress(blob)
+          except Exception:
+              img = blob
+          m = re.search(rb"Linux version [^\x00\n]{10,800}", img)
+          if not m:
+              sys.exit("FEHLER: kein 'Linux version'-Banner im Stock-Kernel gefunden")
+          banner = m.group().decode("latin-1").rstrip()
+          mm = re.match(r"Linux version (\S+) \(([^@]+)@([^)]+)\) \((.*)\) (#\d+.*)$", banner)
+          if not mm:
+              sys.exit("FEHLER: Stock-Banner nicht parsebar:\n" + banner)
+          rel, by, host, cc, utsver = mm.groups()
+          mv = re.match(r"#(\d+)\s+((?:SMP\s*)?(?:PREEMPT\s*)?)(.*)$", utsver)
+          if not mv:
+              sys.exit("FEHLER: UTS_VERSION nicht parsebar: " + utsver)
+          ver, ts = mv.group(1), mv.group(3).strip()
+          if not rel.startswith(kver):
+              sys.exit("FEHLER: Stock-Release %r beginnt nicht mit unserer Version %r" % (rel, kver))
+          out = [
+              "STOCK_BANNER=" + banner,
+              "SCM_SUFFIX=" + rel[len(kver):],
+              "KBUILD_BUILD_USER=" + by,
+              "KBUILD_BUILD_HOST=" + host,
+              "KBUILD_BUILD_VERSION=" + ver,
+              "KBUILD_BUILD_TIMESTAMP=" + ts,
+              "STOCK_LINUX_COMPILER=" + cc,
+          ]
+          sys.stdout.write("\n".join(out) + "\n")
+          PY
+          echo "--- Stock-Kennung (Vorlage) ---"; cat /tmp/stockid.env
+          cat /tmp/stockid.env >> "$GITHUB_ENV"
+
+      - name: Bau-Identitaet an Stock angleichen (.scmversion, mkcompile_h)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # 1) Release-Suffix exakt wie Stock, ohne -g<hash>/-dirty vom Runner.
+          #    CONFIG_LOCALVERSION wird in "defconfig ergaenzen" auf "" gesetzt,
+          #    CONFIG_LOCALVERSION_AUTO bleibt an -> setlocalversion nimmt den
+          #    Inhalt von .scmversion wortwoertlich und ueberspringt git
+          #    (damit entfaellt das verraeterische -dirty komplett).
+          rm -f localversion*
+          printf '%s' "$SCM_SUFFIX" > .scmversion
+          echo ".scmversion = '$(cat .scmversion)'"
+          # 2) Compiler-Zeichenkette in /proc/version auf Stock zwingen
+          #    (mkcompile_h bildet LINUX_COMPILER sonst aus $CC/$LD -> Proton clang).
+          F=scripts/mkcompile_h
+          grep -q 'STOCK_LINUX_COMPILER' "$F" || \
+            sed -i 's#"[$]CC_VERSION, [$]LD_VERSION"#"${STOCK_LINUX_COMPILER:-$CC_VERSION, $LD_VERSION}"#' "$F"
+          grep -q 'STOCK_LINUX_COMPILER' "$F" || { echo "::error::mkcompile_h-Patch nicht angewendet"; exit 1; }
+          git add -A
+          git commit -qm "sweet: Bau-Identitaet an Stock angleichen (uname/proc-version tarnen)"
+
+      # ---------------------------------------------------------------
       - name: defconfig ergaenzen
         working-directory: kernel
         run: |
@@ -609,8 +719,14 @@ jobs:
             echo "CONFIG_MI_EXCEPTION_LOG=y"
             echo "CONFIG_FGETPRIORITY=y"
             if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
+            # Bau-Identitaet: Release-Suffix kommt ausschliesslich aus
+            # .scmversion (Stock-Suffix), nicht aus CONFIG_LOCALVERSION/-perf
+            # und nicht aus git (kein -g<hash>/-dirty). AUTO muss an bleiben,
+            # damit setlocalversion .scmversion ueberhaupt liest.
+            echo 'CONFIG_LOCALVERSION=""'
+            echo "CONFIG_LOCALVERSION_AUTO=y"
           } >> "$CFG"
-          echo "Ergaenzte Optionen:"; tail -20 "$CFG"
+          echo "Ergaenzte Optionen:"; tail -22 "$CFG"
 
       # ---------------------------------------------------------------
       - name: Kernel bauen
@@ -618,6 +734,10 @@ jobs:
         run: |
           set -e
           export ARCH=arm64 SUBARCH=arm64
+          # KBUILD_BUILD_USER/HOST/VERSION/TIMESTAMP und STOCK_LINUX_COMPILER
+          # kommen (ausser im minimal-Build) aus $GITHUB_ENV und tarnen die
+          # Bau-Identitaet in /proc/version und uname als Stock-Kernel.
+          echo "Bau-Identitaet: USER=${KBUILD_BUILD_USER:-<default>} HOST=${KBUILD_BUILD_HOST:-<default>} VERSION=${KBUILD_BUILD_VERSION:-<default>} TS='${KBUILD_BUILD_TIMESTAMP:-<default>}'"
           # Proton-ld ist zu alt fuer die glibc des Runners (.relr.dyn) ->
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
@@ -644,6 +764,29 @@ jobs:
           ls -lh out/arch/arm64/boot/
           # Alles Belegte muss im abgebildeten Image (_text.._end) liegen
           python3 -I ../repo/sweet/tools/vmlinux_pruefen.py out/vmlinux
+
+      # ---------------------------------------------------------------
+      - name: Bau-Identitaet pruefen (Banner muss == Stock sein)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # linux_banner aus dem gebauten Image (das ist exakt der Text, den
+          # /proc/version zeigt und aus dem uname release/version stammen).
+          NEU="$(zcat out/arch/arm64/boot/Image.gz | strings | grep -m1 '^Linux version ' || true)"
+          echo "Neu:   $NEU"
+          echo "Stock: $STOCK_BANNER"
+          case "$NEU" in
+            *-dirty*) echo "::error::Kernel-Banner enthaelt -dirty"; exit 1;;
+          esac
+          case "$NEU" in
+            *runner*) echo "::error::Kernel-Banner enthaelt den Runner-Host"; exit 1;;
+          esac
+          if [ "$NEU" != "$STOCK_BANNER" ]; then
+            echo "::error::Kernel-Banner weicht vom Stock-Banner ab (siehe oben)"
+            exit 1
+          fi
+          echo "OK: /proc/version und uname sind byte-identisch mit dem Stock-Kernel"
 
       # ---------------------------------------------------------------
       - name: AnyKernel3-Zip packen
@@ -691,41 +834,7 @@ jobs:
       # ---------------------------------------------------------------
       # boot.img: Stock-boot.img als Vorlage, nur der Kernel wird ersetzt.
       # Ramdisk, dtb-Abschnitt (Header v2) und Header-Felder bleiben Stock.
-      - name: Stock-boot.img aus Cache
-        id: stockcache
-        uses: actions/cache@v4
-        with:
-          path: stock/boot.img
-          key: sweet-stock-boot-${{ env.STOCK_ROM_VERSION }}-${{ inputs.stock_boot_url || 'rom' }}
-
-      - name: Stock-boot.img holen
-        if: steps.stockcache.outputs.cache-hit != 'true'
-        timeout-minutes: 30
-        env:
-          CUSTOM_URL: ${{ inputs.stock_boot_url }}
-        run: |
-          set -e
-          mkdir -p stock
-          if [ -n "$CUSTOM_URL" ]; then
-            curl -fL --retry 4 --retry-all-errors -o /tmp/stock_dl "$CUSTOM_URL"
-            if [ "$(head -c 8 /tmp/stock_dl)" = "ANDROID!" ]; then
-              mv /tmp/stock_dl stock/boot.img
-            else
-              python3 -I -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.rsplit('/',1)[-1]=='boot.img']; open(sys.argv[2],'wb').write(z.read(n[0]))" /tmp/stock_dl stock/boot.img
-            fi
-          else
-            # Nur Zip-Verzeichnis + boot.img-Eintrag per HTTP-Range (ca. 30-60 MB
-            # statt 3,7 GB); Stuecke mit Wiederholung, CRC32 wird geprueft.
-            URLS=()
-            for h in $STOCK_ROM_HOSTS; do URLS+=("https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"); done
-            python3 -I repo/sweet/tools/boot_aus_rom.py stock/boot.img "${URLS[@]}" || {
-              echo "::error::Stock-boot.img nicht aus dem ROM ladbar. Alternativ eigenen boot.img-Link im Feld stock_boot_url angeben."
-              exit 1; }
-          fi
-          [ "$(head -c 8 stock/boot.img)" = "ANDROID!" ] || { echo "::error::Stock-boot.img ungueltig"; exit 1; }
-          ls -l stock/boot.img
-          sha256sum stock/boot.img
-
+      # (Die Stock-boot.img wurde bereits vor dem Bau geholt.)
       - name: boot.img packen (magiskboot) und pruefen
         env:
           CUSTOM_URL: ${{ inputs.stock_boot_url }}
