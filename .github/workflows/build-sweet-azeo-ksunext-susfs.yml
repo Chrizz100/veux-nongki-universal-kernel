@@ -213,6 +213,8 @@ jobs:
           export KBUILD_BUILD_VERSION=1
           export KBUILD_BUILD_TIMESTAMP='Tue Nov 21 06:37:52 UTC 2023'
           export SOURCE_DATE_EPOCH="$(date -u -d "$KBUILD_BUILD_TIMESTAMP" +%s)"
+          # Fund A: leere .scmversion unterdrueckt das git-"+" von setlocalversion.
+          printf '' > .scmversion
           make O=out ARCH=arm64 vendor/sweet_defconfig
           scripts/config --file out/.config \
             -e CONFIG_KSU \
