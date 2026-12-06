@@ -42,7 +42,7 @@ jobs:
           "$RUNNER_TEMP/veux-python/bin/python" -m pip install --disable-pip-version-check \
             ruamel.yaml==0.19.1 PyYAML==6.0.3
 
-      - name: Validate current V4/UAPI5 control plane
+      - name: Validate current V4 control plane
         shell: bash
         run: |
           set -euo pipefail
@@ -69,11 +69,12 @@ jobs:
               raise SystemExit('BLOCKED: CURRENT_BUILD inferred device PASS')
           if set(current.get('lineages', {})) != set(expected):
               raise SystemExit('BLOCKED: CURRENT_BUILD lineage set changed')
-          if current['targets']['resukisu'].get('uapi') != 5:
-              raise SystemExit('BLOCKED: validated current ReSukiSU is not UAPI5')
+          uapi = current['targets']['resukisu'].get('uapi')
+          if not isinstance(uapi, int) or uapi < 5:
+              raise SystemExit('BLOCKED: validated current ReSukiSU UAPI is below 5')
 
           print('CURRENT_BUILD_CONTROL_PLANE=PASS')
-          print('CURRENT_REPOSITORY_STATE=VALIDATED_R4_UAPI5')
+          print(f'CURRENT_REPOSITORY_STATE=VALIDATED_R4_UAPI{uapi}')
           PY
 
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -220,8 +221,9 @@ jobs:
                   'CURRENT_BUILD lineage set mismatch')
           require(set(current.get('targets', {})) == set(COMPONENTS),
                   'CURRENT_BUILD component set mismatch')
-          require(current['targets']['resukisu'].get('uapi') == 5,
-                  'current ReSukiSU is not UAPI5')
+          require(isinstance(current['targets']['resukisu'].get('uapi'), int)
+                  and current['targets']['resukisu']['uapi'] >= 5,
+                  'current ReSukiSU UAPI is below 5')
 
           BUNDLE.mkdir(parents=True)
           PREFLIGHT_ROOT.mkdir(parents=True)
@@ -314,9 +316,10 @@ jobs:
                               f'ReSukiSU UAPI changed: {old_uapi} -> {raw_uapi}'
                           )
                       else:
-                          reviewed = current_resolver.checked_uapi(donor)
-                          require(reviewed == old_uapi == 5,
-                                  'ReSukiSU UAPI differs from validated UAPI5')
+                          # UAPI 5 stays pinned; UAPI 6+ must be a pure extension of the integrated headers.
+                          reviewed = current_resolver.checked_uapi(donor, old.get('integrated_commit') or old.get('commit'))
+                          require(reviewed == old_uapi,
+                                  'ReSukiSU UAPI differs from the validated UAPI')
                   elif component == 'susfs':
                       text = (donor / 'kernel_patches/include/linux/susfs.h').read_text()
                       m = re.search(r'#define SUSFS_VERSION "v?([^"]+)"', text)
@@ -443,10 +446,14 @@ jobs:
 
                           vendor, _ = e.topology(src)
                           if label == '5.4.274':
+                              found_uapi = re.findall(
+                                  r'^static const __u32 KERNEL_SU_UAPI_VERSION = ([0-9]+);$',
+                                  (vendor / 'uapi/supercall.h').read_text(), re.M
+                              )
                               require(
-                                  current_resolver.checked_uapi(vendor)
-                                  == targets['components']['resukisu'].get('uapi') == 5,
-                                  'integrated ReSukiSU UAPI5 source gate failed'
+                                  len(found_uapi) == 1
+                                  and int(found_uapi[0]) == targets['components']['resukisu'].get('uapi'),
+                                  'integrated ReSukiSU UAPI source gate failed'
                               )
 
                           row.update(

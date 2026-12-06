@@ -155,5 +155,13 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertRegex(BOT, r"cron: '\d+ \d+ \* \* \*'")
 
 
+    def test_daily_bot_does_not_pin_a_single_uapi(self):
+        # The bot once blocked itself the day the updater promoted UAPI 6.
+        self.assertNotIn("== 5", BOT)
+        self.assertNotIn("!= 5", BOT)
+        self.assertNotIn("UAPI5", BOT)
+        self.assertIn("integrated_commit", BOT)
+
+
 if __name__ == "__main__":
     unittest.main()
