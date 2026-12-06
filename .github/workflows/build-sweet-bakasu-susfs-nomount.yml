@@ -125,6 +125,26 @@ jobs:
           head -5 Makefile
 
       # ---------------------------------------------------------------
+      - name: SELinux RTM_GETNEIGH sperren (Native-Root/Netlink-Leck schliessen)
+        working-directory: kernel
+        run: |
+          # untrusted_app darf RTM_GETNEIGH/GETNEIGHTBL (Nachbar-/ARP-Tabelle)
+          # nicht lesen. Stock sweet-r-oss laesst beide als NLMSG_READ zu -> Duck
+          # "AF_NETLINK Neighbor Leak" bzw. nativer Root-Kernel-Check (Bank-App).
+          # Fix: auf NLMSG_WRITE mappen. untrusted_app hat kein nlmsg_write ->
+          # verweigert (Wirkung wie veux/GKI); netd/System haben write -> unveraendert.
+          F=security/selinux/nlmsgtab.c
+          sed -i '/{ RTM_GETNEIGH,/ s/NLMSG_READ/NLMSG_WRITE/' "$F"
+          sed -i '/{ RTM_GETNEIGHTBL,/ s/NLMSG_READ/NLMSG_WRITE/' "$F"
+          echo "--- nlmsgtab RTM_GETNEIGH{,TBL} jetzt:"
+          grep -nE "RTM_GETNEIGH,|RTM_GETNEIGHTBL," "$F"
+          grep -qE "RTM_GETNEIGH,[[:space:]]+NETLINK_ROUTE_SOCKET__NLMSG_WRITE" "$F" \
+            || { echo "FEHLER: RTM_GETNEIGH-Patch nicht angewendet"; exit 1; }
+          grep -qE "RTM_GETNEIGHTBL,[[:space:]]+NETLINK_ROUTE_SOCKET__NLMSG_WRITE" "$F" \
+            || { echo "FEHLER: RTM_GETNEIGHTBL-Patch nicht angewendet"; exit 1; }
+          git add -A && git commit -qm "selinux: deny RTM_GETNEIGH{,TBL} for unprivileged apps"
+
+      # ---------------------------------------------------------------
       - name: Linkerskript-Fix .bss.rtic (Sofort-Neustart-Ursache)
         working-directory: kernel
         run: |
