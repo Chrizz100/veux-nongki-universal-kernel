@@ -2,6 +2,7 @@
 #define __KSU_H_KERNEL_COMPAT
 
 #include <linux/namei.h>
+#include <linux/string.h>
 #include <linux/cred.h>
 #include <linux/fs.h>
 #include <linux/err.h>
@@ -11,7 +12,39 @@
 #include <linux/key.h>
 #include <linux/ptrace.h>
 #include <linux/syscalls.h>
+#ifdef CONFIG_COMPAT
+#include <linux/compat.h>
+#endif
 #include "arch.h"
+
+/*
+ * Recent mainline kernels no longer have strncpy(), so callers use strscpy()
+ * and strscpy_pad(). Provide them where the kernel lacks them, with the same
+ * return value: the length of the copied string, or -E2BIG if it was cut.
+ */
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 3, 0) && !defined(KSU_COMPAT_HAS_STRSCPY)
+static inline ssize_t ksu_strscpy(char *dst, const char *src, size_t count)
+{
+    size_t len;
+
+    if (count == 0)
+        return -E2BIG;
+    len = strnlen(src, count);
+    memset(dst, 0, count);
+    strncpy(dst, src, count - 1);
+    return len < count ? (ssize_t)len : -E2BIG;
+}
+#define strscpy ksu_strscpy
+#endif
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 2, 0) && !defined(KSU_COMPAT_HAS_STRSCPY_PAD)
+static inline ssize_t ksu_strscpy_pad(char *dst, const char *src, size_t count)
+{
+    memset(dst, 0, count);
+    return strscpy(dst, src, count);
+}
+#define strscpy_pad ksu_strscpy_pad
+#endif
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 19, 0)
 #if defined(__aarch64__)
@@ -37,12 +70,13 @@ static_assert(1 == 0, "Unsupported architecture!");
     ({                                                                                                                 \
         extern long KSU_SYS_PREFIX(name)(const struct pt_regs *);                                                      \
         struct pt_regs __ksu_regs = { 0 };                                                                             \
-        PT_REGS_PARM1(&__ksu_regs) = (unsigned long)(a);                                                               \
-        PT_REGS_PARM2(&__ksu_regs) = (unsigned long)(b);                                                               \
-        PT_REGS_PARM3(&__ksu_regs) = (unsigned long)(c);                                                               \
-        PT_REGS_SYSCALL_PARM4(&__ksu_regs) = (unsigned long)(d);                                                       \
-        PT_REGS_PARM5(&__ksu_regs) = (unsigned long)(e);                                                               \
-        PT_REGS_PARM6(&__ksu_regs) = (unsigned long)(f);                                                               \
+        PT_REGS_NATIVE_PARM1(&__ksu_regs) = (unsigned long)(a);                                                        \
+        PT_REGS_NATIVE_SYSCALL_PARM1(&__ksu_regs) = (unsigned long)(a);                                                \
+        PT_REGS_NATIVE_PARM2(&__ksu_regs) = (unsigned long)(b);                                                        \
+        PT_REGS_NATIVE_PARM3(&__ksu_regs) = (unsigned long)(c);                                                        \
+        PT_REGS_NATIVE_SYSCALL_PARM4(&__ksu_regs) = (unsigned long)(d);                                                \
+        PT_REGS_NATIVE_PARM5(&__ksu_regs) = (unsigned long)(e);                                                        \
+        PT_REGS_NATIVE_PARM6(&__ksu_regs) = (unsigned long)(f);                                                        \
         (long)KSU_SYS_PREFIX(name)(&__ksu_regs);                                                                       \
     })
 
@@ -108,12 +142,7 @@ static_assert(1 == 0, "Unsupported architecture!");
 #define ksyscall(...) __ksyscall_exp(ksyscall_, __ksyscall_count_args(__VA_ARGS__))(__VA_ARGS__)
 
 #define ksu_close_fd(fd) ({ ksyscall(close, fd); })
-#define ksu_sys_setns(fd, flags) ({ ksyscall(setns, fd, flags); })
 #define ksu_sys_umount(mnt, flags) ({ ksyscall(umount, (char __user *)mnt, flags); })
-
-#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 19, 0)
-#define ksys_unshare(flags) ({ ksyscall(unshare, flags); })
-#endif
 
 /*
  * Leagcy Huawei Hisi Devices info Start
@@ -359,8 +388,12 @@ static inline u64 ksu_ktime_get_ns(void)
 #define untagged_addr(addr) (addr)
 #endif
 
-#ifndef in_compat_syscall
-#define in_compat_syscall() is_compat_task()
+#ifdef CONFIG_COMPAT
+#if defined(__x86_64__)
+#define ksu_is_compat_task() in_compat_syscall()
+#else
+#define ksu_is_compat_task() is_compat_task()
+#endif
 #endif
 
 extern void ksu_run_in_init_if_possible(void (*callback)(void *), void *data);
@@ -486,5 +519,120 @@ static inline struct file *ksu_filp_open_nonotify(const char *path, int flags)
 #endif
     return f;
 }
+
+// use in sepolicy.c and selinux_hide.c
+
+// symtab_search is introduced on 5.9.0:
+// https://elixir.bootlin.com/linux/v5.9-rc1/source/security/selinux/ss/symtab.h
+#if LINUX_VERSION_CODE < KERNEL_VERSION(5, 9, 0) && !defined(KSU_COMPAT_HAS_SYMTAB_SEARCH)
+#define symtab_search(s, name) hashtab_search((s)->table, name)
+#define symtab_insert(s, name, datum) hashtab_insert((s)->table, name, datum)
+#endif
+
+// Add in 3.16, https://github.com/torvalds/linux/commit/11d200e95f3e84c1102e4cc9863a3614fd41f3ad
+/**
+ * strchrnul - Find and return a character in a string, or end of string
+ * @s: The string to be searched
+ * @c: The character to search for
+ *
+ * Returns pointer to first occurrence of 'c' in s. If c is not found, then
+ * return a pointer to the null byte at the end of s.
+ */
+__weak char *strchrnul(const char *s, int c)
+{
+    while (*s && *s != (char)c)
+        s++;
+    return (char *)s;
+}
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0)
+static void __user *userspace_stack_buffer(const void *d, size_t len)
+{
+    // To avoid having to mmap a page in userspace, just write below the stack
+    // pointer.
+    char __user *p = (void __user *)current_user_stack_pointer() - len;
+
+    return copy_to_user(p, d, len) ? NULL : p;
+}
+#else
+static void __user *userspace_stack_buffer(const void *d, size_t len)
+{
+    if (!current->mm)
+        return NULL;
+
+    volatile unsigned long start_stack = current->mm->start_stack;
+    unsigned int step = 32;
+    char __user *p = NULL;
+
+    do {
+        p = (void __user *)(start_stack - step - len);
+        if (!copy_to_user(p, d, len)) {
+            /* pr_info("%s: start_stack: %lx p: %lx len: %zu\n",
+                                __func__, start_stack, (unsigned long)p, len ); */
+            return p;
+        }
+        step = step + step;
+    } while (step <= 2048);
+    return NULL;
+}
+#endif
+
+#define MAX_ARG_STRINGS 0x7FFFFFFF
+struct user_arg_ptr {
+#ifdef CONFIG_COMPAT
+    bool is_compat;
+#endif
+    union {
+        const char __user *const __user *native;
+#ifdef CONFIG_COMPAT
+        const compat_uptr_t __user *compat;
+#endif
+    } ptr;
+};
+
+static const char __user *get_user_arg_ptr(struct user_arg_ptr argv, int nr)
+{
+    const char __user *native;
+
+#ifdef CONFIG_COMPAT
+    if (unlikely(argv.is_compat)) {
+        compat_uptr_t compat;
+
+        if (get_user(compat, argv.ptr.compat + nr))
+            return ERR_PTR(-EFAULT);
+
+        return compat_ptr(compat);
+    }
+#endif
+
+    if (get_user(native, argv.ptr.native + nr))
+        return ERR_PTR(-EFAULT);
+
+    return native;
+}
+
+static struct user_arg_ptr ksu_take_user_argv(const char __user *const __user *argv_user)
+{
+    struct user_arg_ptr argv;
+
+#ifdef CONFIG_COMPAT
+    if (ksu_is_compat_task()) {
+        argv.is_compat = true;
+        argv.ptr.compat = (const compat_uptr_t __user *)argv_user;
+        return argv;
+    }
+
+    argv.is_compat = false;
+#endif
+    argv.ptr.native = argv_user;
+    return argv;
+}
+
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 18, 0) && !defined(KSU_COMPAT_HAS_AUDIT_CONTEXT)
+static inline struct audit_context *audit_context(void)
+{
+    return current->audit_context;
+}
+#endif
 
 #endif

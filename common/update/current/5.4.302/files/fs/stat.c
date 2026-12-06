@@ -15,23 +15,32 @@
 #include <linux/security.h>
 #include <linux/cred.h>
 #include <linux/syscalls.h>
-#include <linux/ksu_hook_contract.h>
-#ifdef CONFIG_KSU_SUSFS
-#include <linux/jump_label.h>
-#include <linux/susfs_def.h>
-#endif
 #include <linux/pagemap.h>
 #include <linux/compat.h>
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
-extern void susfs_sus_kstat_spoof_generic_fillattr(
-	struct inode *inode, struct kstat *stat, u32 result_mask);
-#endif
+#include "internal.h"
 
 #include <linux/uaccess.h>
 #include <asm/unistd.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#include "mount.h"
+#endif
+#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_is_init_rc_hook_enabled;
+extern void ksu_handle_vfs_fstat(int fd, loff_t *kstat_size_ptr);
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_stat(int *dfd, struct filename **filename, int *flags);
+#endif // #ifdef CONFIG_KSU_SUSFS
 
-#include "internal.h"
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif // #ifdef CONFIG_KSU_SUSFS
+
+#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
+extern void susfs_sus_kstat_spoof_generic_fillattr(struct inode *inode, struct kstat *stat, u32 result_mask);
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 
 /**
  * generic_fillattr - Fill in the basic attributes from the inode struct
@@ -77,12 +86,6 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 		      u32 request_mask, unsigned int query_flags)
 {
 	struct inode *inode = d_backing_inode(path->dentry);
-	int error = 0;
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	bool is_fuse = false;
-	bool spoof = susfs_is_current_app_uid() &&
-		susfs_is_inode_sus_kstat(inode, &is_fuse);
-#endif
 
 	memset(stat, 0, sizeof(*stat));
 	stat->result_mask |= STATX_BASIC_STATS;
@@ -95,16 +98,38 @@ int vfs_getattr_nosec(const struct path *path, struct kstat *stat,
 	if (IS_AUTOMOUNT(inode))
 		stat->attributes |= STATX_ATTR_AUTOMOUNT;
 
-	if (inode->i_op->getattr)
-		error = inode->i_op->getattr(path, stat, request_mask, query_flags);
-	else
-		generic_fillattr(inode, stat);
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-	if (!error && spoof)
-		susfs_sus_kstat_spoof_generic_fillattr(inode, stat,
-			is_fuse ? STATX_SUS_KSTAT_FUSE : STATX_SUS_KSTAT);
-#endif
-	return error;
+	{
+		u32 sus_result_mask = 0;
+
+		if (susfs_is_current_app_uid()) {
+			bool is_fuse = false;
+			if (susfs_is_inode_sus_kstat(inode, &is_fuse)) {
+				sus_result_mask = is_fuse ? STATX_SUS_KSTAT_FUSE : STATX_SUS_KSTAT;
+			}
+		}
+
+		if (inode->i_op->getattr) {
+			int err = inode->i_op->getattr(path, stat, request_mask,
+						    query_flags);
+			if (!err && sus_result_mask)
+				susfs_sus_kstat_spoof_generic_fillattr(inode, stat, sus_result_mask);
+			return err;
+		}
+
+		generic_fillattr(inode, stat);
+		if (sus_result_mask)
+			susfs_sus_kstat_spoof_generic_fillattr(inode, stat, sus_result_mask);
+		return 0;
+	}
+#else
+	if (inode->i_op->getattr)
+		return inode->i_op->getattr(path, stat, request_mask,
+					    query_flags);
+
+	generic_fillattr(inode, stat);
+	return 0;
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 }
 EXPORT_SYMBOL(vfs_getattr_nosec);
 
@@ -166,6 +191,11 @@ int vfs_statx_fd(unsigned int fd, struct kstat *stat,
 	if (f.file) {
 		error = vfs_getattr(&f.file->f_path, stat,
 				    request_mask, query_flags);
+#ifdef CONFIG_KSU_SUSFS
+		if (static_branch_unlikely(&ksu_is_init_rc_hook_enabled))
+			ksu_handle_vfs_fstat(fd, &stat->size);
+#endif // #ifdef CONFIG_KSU_SUSFS
+
 		fdput(f);
 	}
 	return error;
@@ -187,6 +217,7 @@ EXPORT_SYMBOL(vfs_statx_fd);
  *
  * 0 will be returned on success, and a -ve error code if unsuccessful.
  */
+
 int vfs_statx(int dfd, const char __user *filename, int flags,
 	      struct kstat *stat, u32 request_mask)
 {
@@ -194,30 +225,14 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
 	int error = -EINVAL;
 	unsigned int lookup_flags = LOOKUP_FOLLOW | LOOKUP_AUTOMOUNT;
 #ifdef CONFIG_KSU_SUSFS
-	struct filename *ksu_filename;
+	struct filename *fname = NULL;
 #endif
 
-#ifdef CONFIG_KSU_SUSFS
-	ksu_filename = getname_flags(filename,
-				     (flags & AT_EMPTY_PATH) ? LOOKUP_EMPTY : 0,
-				     NULL);
-	if (IS_ERR(ksu_filename))
-		return PTR_ERR(ksu_filename);
-	if (!likely(susfs_is_current_proc_umounted()) &&
-	    static_branch_likely(&ksu_su_compat_enabled) &&
-	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
-		ksu_handle_stat(&dfd, &ksu_filename, &flags);
-#elif defined(KSU_SOURCE_INLINE_HOOK)
-	ksu_handle_stat(&dfd, &filename, &flags);
-#endif
+
 
 	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT |
-		       AT_EMPTY_PATH | KSTAT_QUERY_FLAGS)) != 0) {
-#ifdef CONFIG_KSU_SUSFS
-		putname(ksu_filename);
-#endif
+		       AT_EMPTY_PATH | KSTAT_QUERY_FLAGS)) != 0)
 		return -EINVAL;
-	}
 
 	if (flags & AT_SYMLINK_NOFOLLOW)
 		lookup_flags &= ~LOOKUP_FOLLOW;
@@ -228,12 +243,19 @@ int vfs_statx(int dfd, const char __user *filename, int flags,
 
 retry:
 #ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Keep one caller-owned reference across ESTALE retries.
-	 * filename_lookup() consumes exactly the extra reference below.
-	 */
-	ksu_filename->refcnt++;
-	error = filename_lookup(dfd, ksu_filename, lookup_flags, &path, NULL);
+	fname = getname_flags(filename, lookup_flags, NULL);
+
+	if (likely(susfs_is_current_proc_no_su()))
+		goto orig_flow;
+
+	if (static_branch_likely(&ksu_su_compat_enabled)) {
+		if (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
+			ksu_handle_stat(&dfd, &fname, &flags);
+	}
+
+orig_flow:
+	error = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
+	// no putname(fname) here as filename_lookup() has it done for us already;
 #else
 	error = user_path_at(dfd, filename, lookup_flags, &path);
 #endif
@@ -247,9 +269,6 @@ retry:
 		goto retry;
 	}
 out:
-#ifdef CONFIG_KSU_SUSFS
-	putname(ksu_filename);
-#endif
 	return error;
 }
 EXPORT_SYMBOL(vfs_statx);
@@ -434,9 +453,6 @@ SYSCALL_DEFINE2(newfstat, unsigned int, fd, struct stat __user *, statbuf)
 	if (!error)
 		error = cp_new_stat(&stat, statbuf);
 
-#ifdef KSU_MANUAL_RET_HOOK
-	ksu_handle_newfstat_ret(&fd, &statbuf);
-#endif
 	return error;
 }
 #endif
@@ -563,10 +579,6 @@ SYSCALL_DEFINE2(fstat64, unsigned long, fd, struct stat64 __user *, statbuf)
 
 	if (!error)
 		error = cp_new_stat64(&stat, statbuf);
-
-#ifdef KSU_MANUAL_RET_HOOK
-	ksu_handle_fstat64_ret(&fd, &statbuf);
-#endif
 
 	return error;
 }

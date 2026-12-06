@@ -25,12 +25,6 @@
 #include <linux/personality.h>
 #include <linux/pagemap.h>
 #include <linux/syscalls.h>
-#include <linux/ksu_hook_contract.h>
-#ifdef CONFIG_KSU_SUSFS
-#include <linux/cred.h>
-#include <linux/jump_label.h>
-#include <linux/susfs_def.h>
-#endif
 #include <linux/rcupdate.h>
 #include <linux/audit.h>
 #include <linux/falloc.h>
@@ -38,6 +32,9 @@
 #include <linux/ima.h>
 #include <linux/dnotify.h>
 #include <linux/compat.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 
 #include "internal.h"
 
@@ -351,6 +348,12 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
  * We do this by temporarily clearing all FS-related capabilities and
  * switching the fsuid/fsgid around to the real ones.
  */
+#ifdef CONFIG_KSU_SUSFS
+extern struct static_key_true ksu_su_compat_enabled;
+extern bool __ksu_is_allow_uid_for_current(uid_t uid);
+extern int ksu_handle_faccessat(int *dfd, struct filename **filename, int *mode,
+			int *flags);
+#endif
 long do_faccessat(int dfd, const char __user *filename, int mode)
 {
 	const struct cred *old_cred;
@@ -359,39 +362,18 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
 	struct inode *inode;
 	int res;
 	unsigned int lookup_flags = LOOKUP_FOLLOW;
+
+
 #ifdef CONFIG_KSU_SUSFS
-	struct filename *ksu_filename;
+	struct filename *fname = NULL;
 #endif
 
-	if (mode & ~S_IRWXO) /* fast-fail before KSU/SUSFS work */
+	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
 		return -EINVAL;
-
-#ifdef CONFIG_KSU_SUSFS
-	ksu_filename = getname_flags(filename, 0, NULL);
-	if (IS_ERR(ksu_filename))
-		return PTR_ERR(ksu_filename);
-	if (!likely(susfs_is_current_proc_umounted()) &&
-	    static_branch_likely(&ksu_su_compat_enabled) &&
-	    unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
-		ksu_handle_faccessat(&dfd, &ksu_filename, &mode, NULL);
-#elif defined(KSU_SOURCE_INLINE_HOOK)
-	ksu_handle_faccessat(&dfd, &filename, &mode, NULL);
-#endif
-
-	if (mode & ~S_IRWXO) { /* where's F_OK, X_OK, W_OK, R_OK? */
-#ifdef CONFIG_KSU_SUSFS
-		putname(ksu_filename);
-#endif
-		return -EINVAL;
-	}
 
 	override_cred = prepare_creds();
-	if (!override_cred) {
-#ifdef CONFIG_KSU_SUSFS
-		putname(ksu_filename);
-#endif
+	if (!override_cred)
 		return -ENOMEM;
-	}
 
 	override_cred->fsuid = override_cred->uid;
 	override_cred->fsgid = override_cred->gid;
@@ -428,12 +410,19 @@ long do_faccessat(int dfd, const char __user *filename, int mode)
 	old_cred = override_creds(override_cred);
 retry:
 #ifdef CONFIG_KSU_SUSFS
-	/*
-	 * Keep one caller-owned reference across ESTALE retries.
-	 * filename_lookup() consumes exactly the extra reference below.
-	 */
-	ksu_filename->refcnt++;
-	res = filename_lookup(dfd, ksu_filename, lookup_flags, &path, NULL);
+	fname = getname_flags(filename, lookup_flags, NULL);
+
+	if (likely(susfs_is_current_proc_no_su()))
+		goto orig_flow;
+
+	if (static_branch_likely(&ksu_su_compat_enabled)) {
+		if (unlikely(__ksu_is_allow_uid_for_current(current_uid().val)))
+			ksu_handle_faccessat(&dfd, &fname, &mode, NULL);
+	}
+
+orig_flow:
+	res = filename_lookup(dfd, fname, lookup_flags, &path, NULL);
+	// no putname(fname) here as filename_lookup() has it done for us already;
 #else
 	res = user_path_at(dfd, filename, lookup_flags, &path);
 #endif
@@ -478,9 +467,6 @@ out_path_release:
 out:
 	revert_creds(old_cred);
 	put_cred(override_cred);
-#ifdef CONFIG_KSU_SUSFS
-	putname(ksu_filename);
-#endif
 	return res;
 }
 

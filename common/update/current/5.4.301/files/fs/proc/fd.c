@@ -10,11 +10,11 @@
 #include <linux/file.h>
 #include <linux/seq_file.h>
 #include <linux/fs.h>
-#if defined(CONFIG_KSU_SUSFS_SUS_MOUNT) || defined(CONFIG_KSU_SUSFS_OPEN_REDIRECT) || defined(CONFIG_KSU_SUSFS_SUS_KSTAT)
-#include <linux/susfs.h>
-#endif
 
 #include <linux/proc_fs.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif // #ifdef CONFIG_KSU_SUSFS
 
 #include "../mount.h"
 #include "internal.h"
@@ -22,22 +22,16 @@
 
 #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 extern int susfs_get_non_sus_mnt_id_from_mnt(struct mount *orig_mnt);
-#endif
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 extern bool susfs_is_inode_sus_kstat(struct inode *inode, bool *out_is_fuse);
-extern void susfs_sus_kstat_spoof_proc_fd_seq_show(int *mnt_id, unsigned long *ino, dev_t dev);
-#endif
-
+extern void susfs_sus_kstat_spoof_proc_fd_seq_show(int *out_target_mnt_id, unsigned long *out_target_ino, dev_t target_dev);
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 static int seq_show(struct seq_file *m, void *v)
 {
 	struct files_struct *files = NULL;
 	int f_flags = 0, ret = -ENOENT;
-	int mnt_id;
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-	int spoofed_mnt_id;
-	unsigned long ignored_ino;
-#endif
 	struct file *file = NULL;
 	struct task_struct *task;
 
@@ -70,44 +64,41 @@ static int seq_show(struct seq_file *m, void *v)
 	if (ret)
 		return ret;
 
-	mnt_id = real_mount(file->f_path.mnt)->mnt_id;
-#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
-	/* P6-v11 SUS_MOUNT fdinfo: suppress fake high mount-id topology. */
-	if (likely(susfs_is_current_proc_umounted()) &&
-	    mnt_id >= DEFAULT_KSU_MNT_ID)
-		mnt_id = susfs_get_non_sus_mnt_id_from_mnt(
-			real_mount(file->f_path.mnt));
-#endif
-#ifdef CONFIG_KSU_SUSFS_OPEN_REDIRECT
-	spoofed_mnt_id = mnt_id;
-	ignored_ino = 0;
-	if (SUSFS_IS_INODE_OPEN_REDIRECT(file_inode(file)) &&
-	    !susfs_open_redirect_spoof_seq_show(file_inode(file),
-						&spoofed_mnt_id,
-						&ignored_ino))
-		mnt_id = spoofed_mnt_id;
-#endif
-
 #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
 	if (susfs_is_current_app_uid()) {
 		struct inode *inode = file_inode(file);
 		bool is_fuse = false;
 		if (susfs_is_inode_sus_kstat(inode, &is_fuse)) {
+			int mnt_id = real_mount(file->f_path.mnt)->mnt_id;
 			unsigned long ino = inode->i_ino;
 			susfs_sus_kstat_spoof_proc_fd_seq_show(&mnt_id, &ino, inode->i_sb->s_dev);
-			seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\nino:\t%lu\n",
-				(long long)file->f_pos, f_flags, mnt_id, ino);
-			goto show_locks;
+			seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
+					(long long)file->f_pos, f_flags,
+					mnt_id);
+			goto bypass_orig_flow;
 		}
 	}
-#endif
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
+
+#ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
+	if (likely(susfs_is_current_proc_umounted())) {
+		struct mount *mnt = real_mount(file->f_path.mnt);
+		if (mnt->mnt_id >= DEFAULT_KSU_MNT_ID) {
+			seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
+					(long long)file->f_pos, f_flags,
+					susfs_get_non_sus_mnt_id_from_mnt(mnt));
+			goto bypass_orig_flow;
+		}
+	}
+#endif // #ifdef CONFIG_KSU_SUSFS_SUS_MOUNT
 
 	seq_printf(m, "pos:\t%lli\nflags:\t0%o\nmnt_id:\t%i\n",
-		   (long long)file->f_pos, f_flags, mnt_id);
+		   (long long)file->f_pos, f_flags,
+		   real_mount(file->f_path.mnt)->mnt_id);
 
-#ifdef CONFIG_KSU_SUSFS_SUS_KSTAT
-show_locks:
-#endif
+#if defined(CONFIG_KSU_SUSFS_SUS_MOUNT) || defined(CONFIG_KSU_SUSFS_SUS_KSTAT)
+bypass_orig_flow:
+#endif // #if defined(CONFIG_KSU_SUSFS_SUS_MOUNT) || defined(CONFIG_KSU_SUSFS_SUS_KSTAT)
 	show_fd_locks(m, file, files);
 	if (seq_has_overflowed(m))
 		goto out;
