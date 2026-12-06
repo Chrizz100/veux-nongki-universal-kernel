@@ -163,5 +163,10 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("integrated_commit", BOT)
 
 
+    def test_daily_bot_leaves_kernel_integration_to_the_weekly_build(self):
+        self.assertIn("SOURCE_PREFLIGHT = False", BOT)
+        self.assertIn("if SOURCE_PREFLIGHT and report['component_gate']:", BOT)
+
+
 if __name__ == "__main__":
     unittest.main()

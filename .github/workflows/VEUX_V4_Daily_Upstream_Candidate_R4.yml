@@ -416,7 +416,11 @@ jobs:
               }
               e.write_json(BUNDLE / 'targets.json', targets)
 
-              if report['component_gate']:
+              # The daily bot only collects and checks upstream components. Integrating the six
+              # kernel sources here (old engine, ~1 h) duplicated the weekly V4 build and reported
+              # false BLOCKED results; the weekly V4 build integrates, compiles and checks instead.
+              SOURCE_PREFLIGHT = False
+              if SOURCE_PREFLIGHT and report['component_gate']:
                   for label in LINEAGES:
                       work = PREFLIGHT_ROOT / label
                       work.mkdir(parents=True)
@@ -480,14 +484,16 @@ jobs:
                       report['lineages'][label] = {
                           'kernel': label,
                           'status': 'SKIPPED',
-                          'reason': 'component candidate gate blocked before source integration',
+                          'reason': ('source integration is checked by the weekly V4 build'
+                                     if report['component_gate'] else
+                                     'component candidate gate blocked before source integration'),
                           'compile_performed': False,
                           'device_pass_inferred': False,
                       }
 
-              all_source_pass = (
-                  report['component_gate']
-                  and all(
+              all_source_pass = report['component_gate'] and (
+                  not SOURCE_PREFLIGHT
+                  or all(
                       report['lineages'][label].get('status') == 'PASS'
                       for label in LINEAGES
                   )
