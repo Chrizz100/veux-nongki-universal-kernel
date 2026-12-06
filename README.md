@@ -10,10 +10,10 @@ The currently validated target platform is:
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
-* **ReSukiSU:** **35203** / `8770c7e3`
-* **UAPI:** **5**
-* **SUSFS:** **2.3.0**
-* **NoMount:** **20**
+* **ReSukiSU:** **35304** / `8b98ae91`
+* **UAPI:** **6**
+* **SUSFS:** **2.4.0**
+* **NoMount:** **23**
 <!-- /veux:auto -->
 * **Module-load-filter:** excluded
 
@@ -36,12 +36,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|ReSukiSU|UAPI|SUSFS|NoMount|Target|Validation|
 |-|-|-:|-:|-:|-|-|
-|**5.4.274**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35203 / `8770c7e3`|5|2.3.0|20|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.274**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35304 / `8b98ae91`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -74,9 +74,9 @@ These builds passed:
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->
-* ReSukiSU 35203 integration checks
-* UAPI 5 checks
-* SUSFS 2.3.0 integration checks
+* ReSukiSU 35304 integration checks
+* UAPI 6 checks
+* SUSFS 2.4.0 integration checks
 <!-- /veux:auto -->
 
 **Real-device validation is still pending for these kernel versions.**
