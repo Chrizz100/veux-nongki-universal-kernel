@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R7 – SUSFS isolated-NULL-Fix, BakaSU 35294, fgetpriority, NoMount 2.3.1
+name: VEUX R13 CASS R8 – BakaSU 35307, SUSFS 2.4.0 iso-NULL-Fix, fgetpriority, NoMount 2.3.1
 
 'on':
   workflow_dispatch:
@@ -19,8 +19,8 @@ jobs:
         shell: bash
     env:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
-      BAKASU_REV: 8f80c0678b562177ebd96ac7a5b5310e6a21cb72
-      FGETPRIORITY_REV: 3a08277de65daf31cac7f1ce76cf648e1e9a86cb
+      BAKASU_REV: dca70aefe5dc9e3abc09f2998ac643ffc83fd60f
+      FGETPRIORITY_REV: 9bd9b68658192765517405c2fbad88b68b95eec4
       NOMOUNT_REV: 87b05967532a039f5d3bea660eadcabed43d3e71
       R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
       R13_MAIN_SHA256: 15770d93410c01ed9ad149ffc82b93d54a3ea73e6c53a274bd767b249cc975c1
@@ -104,7 +104,7 @@ jobs:
             refs/tags/v4.2.0-rc3:refs/tags/v4.2.0-rc3
           fetch_source "$WORK/nomount" https://github.com/maxsteeel/nomount.git "$NOMOUNT_REV"
           test "$(realpath "$SRC/drivers/kernelsu")" = "$SRC/KernelSU/kernel"
-          test "$(git -C "$SRC/KernelSU" rev-list --count HEAD)" = 4594
+          test "$(git -C "$SRC/KernelSU" rev-list --count HEAD)" = 4607
           test "$(git -C "$WORK/nomount" rev-list --count HEAD)" = 796
           grep -Fx 'version=v2.3.1' "$WORK/nomount/module/module.prop"
           mv "$SRC/fs/nomount" "$WORK/nomount-r13"
@@ -189,7 +189,7 @@ jobs:
           PY
           grep -n "if (unlikely(!path.dentry))" "$SRC/fs/namei.c"
 
-      - name: fs/stat.c-Hook für BakaSU 35294 einsetzen (vfs_statx_fd, Linux 5.4)
+      - name: fs/stat.c-Hook für BakaSU 35307 einsetzen (vfs_statx_fd, Linux 5.4)
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/fstat-hook.log") 2>&1
@@ -198,7 +198,7 @@ jobs:
               || { echo "BakaSU $BAKASU_REV enthält $symbol nicht"; exit 1; }
           done
           python3 -I - "$SRC" <<'PY'
-          """Setzt den von BakaSU 35294 (inline_hook_check.mk) verlangten Hook
+          """Setzt den von BakaSU 35307 (inline_hook_check.mk) verlangten Hook
           ksu_handle_vfs_fstat in fs/stat.c eines Linux-5.4-Baums ein.
 
           In 5.4 ist vfs_fstat() nur ein Inline-Wrapper in include/linux/fs.h;
@@ -266,7 +266,7 @@ jobs:
           python3 -I - "$SRC" <<'PY'
           """Entfernt den veralteten Aufruf ksu_handle_post_execve() aus fs/exec.c.
 
-          BakaSU 35294 definiert ksu_handle_post_execve nicht mehr (nur noch eine
+          BakaSU 35307 definiert ksu_handle_post_execve nicht mehr (nur noch eine
           Deklaration in feature/sucompat.h), der Link von vmlinux würde scheitern.
           Ohne den Aufruf erkennt BakaSU in tools/kernel_compat.mk das Fehlen des
           Hooks, setzt KSU_COMPAT_NO_POST_EXECVE_HOOK und ruft
@@ -303,7 +303,7 @@ jobs:
           python3 -I - "$SRC" <<'PY'
           """Macht inode_doinit_with_dentry in security/selinux/hooks.c nicht-statisch.
 
-          BakaSU 35294 (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
+          BakaSU 35307 (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
           CONFIG_KALLSYMS_ALL direkt auf. In Linux 5.4 ist sie static, der Link von vmlinux
           scheitert dann mit "undefined symbol: inode_doinit_with_dentry". Die Prüfung in
           BakaSU tools/static_export_check.mk greift nur bei Kerneln ohne selinux_state und
@@ -428,14 +428,14 @@ jobs:
               if marker + b"\0" not in raw:
                   raise SystemExit(f"Kennung fehlt im gelinkten Image: {marker.decode()}")
               print(f"Kernel-Image enthält {marker.decode()}")
-          if "-- BakaSU version code: 35294" not in log:
-              raise SystemExit("BakaSU-Buildcode 35294 fehlt im Compilerprotokoll")
+          if "-- BakaSU version code: 35307" not in log:
+              raise SystemExit("BakaSU-Buildcode 35307 fehlt im Compilerprotokoll")
           if "-- BakaSU/compat: ksu_handle_post_execve hook not found" not in log:
               raise SystemExit("BakaSU nutzt nicht den LSM-Ersatzweg für post_execve")
           print("BakaSU nutzt bprm_committed_creds statt ksu_handle_post_execve.")
           if b"nomount.version=23 (796)" not in metadata:
               raise SystemExit("NoMount 23 (796) fehlt in den Modulmetadaten")
-          print("Kbuild meldet BakaSU 35294 und NoMount 23 (796).")
+          print("Kbuild meldet BakaSU 35307 und NoMount 23 (796).")
           PY
           echo "SUS_PATH im gelinkten Image aktiv (CONFIG_KSU_SUSFS_SUS_PATH=y)" | tee -a "$LOGS/versionen.txt"
           cp "$image" "$dtb" "$OUT/System.map" "$OUT/Module.symvers" "$OUT/modules.builtin.modinfo" "$ART/"
@@ -648,7 +648,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35294_SUSFS240isofix_NoMount231_fgetpriority_AK3.zip
+          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240isofix_NoMount231_fgetpriority_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -705,7 +705,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35294 SUSFS 2.4.0 NoMount 2.3.1 R7 | BOOT ONLY
+          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R8 | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -824,7 +824,7 @@ jobs:
           cp "$LOGS/boot-pruefung.log" "$BOOT/ausgabe/BOOT_PRUEFUNG.txt"
           (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
           cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
-          VEUX R13 CASS 5.4.274 - BakaSU 35294, SUSFS 2.4.0, NoMount 2.3.1
+          VEUX R13 CASS 5.4.274 - BakaSU 35307, SUSFS 2.4.0, NoMount 2.3.1
 
           boot.img: Release-Boot v1.0.0-beta1 (Stock-Ramdisk) mit neuem Kernel,
           AVB-Hash neu berechnet. Zum Testen zuerst: fastboot boot boot.img
