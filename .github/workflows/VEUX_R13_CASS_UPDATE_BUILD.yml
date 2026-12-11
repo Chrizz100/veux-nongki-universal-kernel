@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R8 – BakaSU 35307, SUSFS 2.4.0 iso-NULL-Fix, fgetpriority, NoMount 2.3.1
+name: VEUX R13 CASS R9a – readdir-Hook breiter, BakaSU 35307, SUSFS 2.4.0, fgetpriority, NoMount 2.3.1
 
 'on':
   workflow_dispatch:
@@ -188,6 +188,32 @@ jobs:
           print("clean_gen1_open_last_lookups: NULL path.dentry am finish_lookup -> -ENOENT (kein Crash)")
           PY
           grep -n "if (unlikely(!path.dentry))" "$SRC/fs/namei.c"
+
+      - name: SUSFS readdir-Hook verbreitern (R9a)
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/readdir-broaden.log") 2>&1
+          python3 -I - "$SRC" <<'PY'
+          import sys
+          from pathlib import Path
+          rd = Path(sys.argv[1]) / "fs/readdir.c"
+          t = rd.read_text()
+          alt = "\tif (!susfs_is_current_proc_umounted_app())\n\t\treturn false;\n\n\tinode = ilookup(sb, ino);"
+          neu = ("\t/*\n"
+                 "\t * VEUX R9: nicht mehr nur fuer umounted-app-Prozesse verstecken, sondern\n"
+                 "\t * wie der 5.4-Backport direkt ueber den Inode. susfs_is_inode_sus_path()\n"
+                 "\t * nimmt Root/System (uid < 10000) selbst aus; hier nur ein billiger\n"
+                 "\t * Early-out, um ilookup() fuer diese Prozesse zu sparen.\n"
+                 "\t */\n"
+                 "\tif ((current_uid().val % 100000) < 10000)\n"
+                 "\t\treturn false;\n\n"
+                 "\tinode = ilookup(sb, ino);")
+          if t.count(alt) != 1:
+              raise SystemExit("readdir umounted-app Anker nicht eindeutig: %d" % t.count(alt))
+          rd.write_text(t.replace(alt, neu))
+          print("readdir sus_path: umounted-app-Gate entfernt -> versteckt breiter (wie Backport)")
+          PY
+          grep -n "current_uid().val % 100000" "$SRC/fs/readdir.c"
 
       - name: fs/stat.c-Hook für BakaSU 35307 einsetzen (vfs_statx_fd, Linux 5.4)
         run: |
@@ -648,7 +674,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240isofix_NoMount231_fgetpriority_AK3.zip
+          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240isofix_readdirR9a_NoMount231_fgetpriority_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -705,7 +731,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R8 | BOOT ONLY
+          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R9a | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
