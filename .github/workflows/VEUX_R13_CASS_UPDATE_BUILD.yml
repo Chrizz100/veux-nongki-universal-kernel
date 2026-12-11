@@ -424,7 +424,7 @@ jobs:
           log = build.read_text().splitlines()
           if raw[56:60] != b"ARMd":
               raise SystemExit("ARM64-Image-Kennung fehlt")
-          for marker in (b"v4.2.0-rc3-8f80c067@BakaSU", b"23 (796)", b"v2.4.0"):
+          for marker in (b"v4.2.0-rc3-dca70aef@BakaSU", b"23 (796)", b"v2.4.0"):
               if marker + b"\0" not in raw:
                   raise SystemExit(f"Kennung fehlt im gelinkten Image: {marker.decode()}")
               print(f"Kernel-Image enthält {marker.decode()}")
@@ -507,7 +507,7 @@ jobs:
           release=$(cat "$OUT/include/config/kernel.release")
           python3 -I - "$BOOT/ausgabe/boot.img" "$BOOT/eingabe/Image" "$BOOT/eingabe/referenz-boot.img" \
             "$STOCK_RAMDISK_SHA256" "Linux version $release " \
-            "v4.2.0-rc3-8f80c067@BakaSU" "v2.4.0" "23 (796)" <<'PY'
+            "v4.2.0-rc3-dca70aef@BakaSU" "v2.4.0" "23 (796)" <<'PY'
           """Unabhängige Prüfung eines VEUX boot-v3 Images (128 MiB, AVB ohne Signatur).
 
           Aufruf: boot_pruefen.py <boot.img> <Image> <referenz-boot.img> <stock-ramdisk-sha256> [Kennung ...]
