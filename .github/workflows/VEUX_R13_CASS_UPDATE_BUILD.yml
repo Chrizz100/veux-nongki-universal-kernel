@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R9a – readdir-Hook breiter, BakaSU 35307, SUSFS 2.4.0, fgetpriority, NoMount 2.3.1
+name: VEUX R13 CASS R9b – sus_path Backport-Architektur (namei), readdir breiter, BakaSU 35307, SUSFS 2.4.0, fgetpriority, NoMount 2.3.1
 
 'on':
   workflow_dispatch:
@@ -214,6 +214,301 @@ jobs:
           print("readdir sus_path: umounted-app-Gate entfernt -> versteckt breiter (wie Backport)")
           PY
           grep -n "current_uid().val % 100000" "$SRC/fs/readdir.c"
+
+      - name: SUSFS sus_path auf Backport-Architektur umstellen (R9b, namei)
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/namei-r9b.log") 2>&1
+          cat > "$WORK/R9b_namei.patch" <<'R9BEOF'
+          --- a/fs/namei.c
+          +++ b/fs/namei.c
+          @@ -504,6 +504,9 @@
+           	struct path	root;
+           	struct inode	*inode; /* path.dentry.d_inode */
+           	unsigned int	flags;
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	unsigned int	state;
+          +#endif
+           	unsigned	seq, m_seq;
+           	int		last_type;
+           	unsigned	depth;
+          @@ -530,6 +533,9 @@
+           	p->total_link_count = old ? old->total_link_count : 0;
+           	p->saved = old;
+           	current->nameidata = p;
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	p->state = 0;
+          +#endif
+           }
+           
+           static void restore_nameidata(void)
+          @@ -1660,12 +1666,6 @@
+           	return dentry;
+           }
+           
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -enum {
+          -	LOOKUP_FAST_SUS_PATH_REDIRECT = 2,
+          -};
+          -#endif
+          -
+           static int lookup_fast(struct nameidata *nd,
+           		       struct path *path, struct inode **inode,
+           		       unsigned *seqp)
+          @@ -1675,19 +1675,8 @@
+           	int status = 1;
+           	int err;
+           #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -	const bool sus_path_last_component =
+          -		!(nd->flags & LOOKUP_PARENT) &&
+          -		susfs_is_current_proc_umounted_app();
+          -
+          -	/*
+          -	 * VEUX 5.4 has no newer nameidata last-component state fields. The native
+          -	 * last-component transition is LOOKUP_PARENT being cleared by
+          -	 * lookup_last(). For affected app processes, leave RCU-walk
+          -	 * before any SUS_PATH dentry decision so no RCU-only dentry is
+          -	 * ever dput() by this hook.
+          -	 */
+          -	if (unlikely(sus_path_last_component && (nd->flags & LOOKUP_RCU)))
+          -		return -ECHILD;
+          +	bool is_nd_state_lookup_last_and_open_last =
+          +		(nd->state & (ND_STATE_LOOKUP_LAST | ND_STATE_OPEN_LAST));
+           #endif
+           
+           	/*
+          @@ -1699,6 +1688,16 @@
+           		unsigned seq;
+           		bool negative;
+           		dentry = __d_lookup_rcu(parent, &nd->last, &seq);
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +		if (is_nd_state_lookup_last_and_open_last && dentry && !IS_ERR(dentry) && dentry->d_inode &&
+          +			susfs_is_inode_sus_path(dentry->d_inode))
+          +		{
+          +			if (d_in_lookup(dentry))
+          +				d_lookup_done(dentry);
+          +			/* no dput() here, __d_lookup_rcu() does not take the dentry->d_lockref.count */
+          +			dentry = NULL;
+          +		}
+          +#endif
+           		if (unlikely(!dentry)) {
+           			if (unlazy_walk(nd))
+           				return -ECHILD;
+          @@ -1745,6 +1744,16 @@
+           			status = d_revalidate(dentry, nd->flags);
+           	} else {
+           		dentry = __d_lookup(parent, &nd->last);
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +		if (is_nd_state_lookup_last_and_open_last && dentry && !IS_ERR(dentry) && dentry->d_inode &&
+          +			susfs_is_inode_sus_path(dentry->d_inode))
+          +		{
+          +			if (d_in_lookup(dentry))
+          +				d_lookup_done(dentry);
+          +			dput(dentry);
+          +			dentry = NULL;
+          +		}
+          +#endif
+           		if (unlikely(!dentry))
+           			return 0;
+           		status = d_revalidate(dentry, nd->flags);
+          @@ -1760,20 +1769,6 @@
+           		return -ENOENT;
+           	}
+           
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -	/*
+          -	 * We are in ref-walk here for SUS_PATH target-app last-component
+          -	 * lookups. __d_lookup() returned an owned dentry reference, so it
+          -	 * is valid to drop it before asking walk_component() to perform one
+          -	 * fake-qstr slow lookup.
+          -	 */
+          -	if (sus_path_last_component &&
+          -	    unlikely(susfs_is_inode_sus_path(d_backing_inode(dentry)))) {
+          -		dput(dentry);
+          -		return LOOKUP_FAST_SUS_PATH_REDIRECT;
+          -	}
+          -#endif
+          -
+           	path->mnt = mnt;
+           	path->dentry = dentry;
+           	err = follow_managed(path, nd);
+          @@ -1790,12 +1785,19 @@
+           	struct dentry *dentry, *old;
+           	struct inode *inode = dir->d_inode;
+           	DECLARE_WAIT_QUEUE_HEAD_ONSTACK(wq);
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	bool found_sus_path = false;
+          +	bool is_nd_flags_lookup_last = (flags & ND_FLAGS_LOOKUP_LAST);
+          +#endif
+           
+           	/* Don't go there if it's already dead */
+           	if (unlikely(IS_DEADDIR(inode)))
+           		return ERR_PTR(-ENOENT);
+           again:
+           	dentry = d_alloc_parallel(dir, name, &wq);
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +retry:
+          +#endif
+           	if (IS_ERR(dentry))
+           		return dentry;
+           	if (unlikely(!d_in_lookup(dentry))) {
+          @@ -1805,6 +1807,12 @@
+           				if (!error) {
+           					d_invalidate(dentry);
+           					dput(dentry);
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +					if (found_sus_path) {
+          +						dentry = d_alloc_parallel(dir, &susfs_fake_qstr_name, &wq);
+          +						goto retry;
+          +					}
+          +#endif
+           					goto again;
+           				}
+           				dput(dentry);
+          @@ -1819,6 +1827,19 @@
+           			dentry = old;
+           		}
+           	}
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	if (is_nd_flags_lookup_last && !found_sus_path && dentry && !IS_ERR(dentry) && dentry->d_inode &&
+          +		susfs_is_inode_sus_path(dentry->d_inode))
+          +	{
+          +		if (d_in_lookup(dentry))
+          +			d_lookup_done(dentry);
+          +		if (!(flags & LOOKUP_RCU))
+          +			dput(dentry);
+          +		dentry = d_alloc_parallel(dir, &susfs_fake_qstr_name, &wq);
+          +		found_sus_path = true;
+          +		goto retry;
+          +	}
+          +#endif
+           	return dentry;
+           }
+           
+          @@ -1934,12 +1955,6 @@
+           	struct inode *inode;
+           	unsigned seq;
+           	int err;
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -	const bool sus_path_last_component =
+          -		!(nd->flags & LOOKUP_PARENT) &&
+          -		susfs_is_current_proc_umounted_app();
+          -	bool sus_path_relookup = false;
+          -#endif
+           	/*
+           	 * "." and ".." are special - ".." especially so because it has
+           	 * to be able to know about the current root directory and
+          @@ -1952,48 +1967,19 @@
+           		return err;
+           	}
+           	err = lookup_fast(nd, &path, &inode, &seq);
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -	if (unlikely(err == LOOKUP_FAST_SUS_PATH_REDIRECT)) {
+          -		sus_path_relookup = true;
+          -		err = 0;
+          -	}
+          -#endif
+           	if (unlikely(err <= 0)) {
+           		if (err < 0)
+           			return err;
+           #ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -		path.dentry = lookup_slow(
+          -			sus_path_relookup ? &susfs_fake_qstr_name : &nd->last,
+          -			nd->path.dentry, nd->flags);
+          -#else
+          +		if (nd->state & ND_STATE_LOOKUP_LAST) {
+          +			nd->flags |= ND_FLAGS_LOOKUP_LAST;
+          +		}
+          +#endif
+           		path.dentry = lookup_slow(&nd->last, nd->path.dentry,
+           					  nd->flags);
+          -#endif
+           		if (IS_ERR(path.dentry))
+           			return PTR_ERR(path.dentry);
+           
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -		/*
+          -		 * If lookup_fast missed the dcache, the first slow lookup can
+          -		 * discover a SUS inode. Drop that owned result and perform one
+          -		 * fresh lookup of the fake qstr. The old dentry is not touched
+          -		 * after dput().
+          -		 */
+          -		if (sus_path_last_component && !sus_path_relookup &&
+          -		    path.dentry && !d_is_negative(path.dentry) &&
+          -		    unlikely(susfs_is_inode_sus_path(
+          -			    d_backing_inode(path.dentry)))) {
+          -			dput(path.dentry);
+          -			path.dentry = NULL;
+          -			sus_path_relookup = true;
+          -			path.dentry = lookup_slow(
+          -				&susfs_fake_qstr_name, nd->path.dentry,
+          -				nd->flags);
+          -			if (IS_ERR(path.dentry))
+          -				return PTR_ERR(path.dentry);
+          -		}
+          -#endif
+          -
+           		path.mnt = nd->path.mnt;
+           		err = follow_managed(&path, nd);
+           		if (unlikely(err < 0))
+          @@ -2462,6 +2448,9 @@
+           {
+           	if (nd->last_type == LAST_NORM && nd->last.name[nd->last.len])
+           		nd->flags |= LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	nd->state |= ND_STATE_LOOKUP_LAST;
+          +#endif
+           
+           	nd->flags &= ~LOOKUP_PARENT;
+           	return walk_component(nd, 0);
+          @@ -3577,6 +3566,9 @@
+           	state->acc_mode = op->acc_mode;
+           	state->phase = CLEAN_GEN1_OPEN_PHASE_FINAL;
+           
+          +#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          +	nd->state |= ND_STATE_OPEN_LAST;
+          +#endif
+           	nd->flags &= ~LOOKUP_PARENT;
+           	nd->flags |= op->intent;
+           
+          @@ -3592,32 +3584,6 @@
+           			nd->flags |= LOOKUP_FOLLOW | LOOKUP_DIRECTORY;
+           
+           		error = lookup_fast(nd, &path, &inode, &seq);
+          -#ifdef CONFIG_KSU_SUSFS_SUS_PATH
+          -		if (unlikely(error == LOOKUP_FAST_SUS_PATH_REDIRECT)) {
+          -			/*
+          -			 * lookup_fast() hid a sus_path last component and did
+          -			 * NOT fill in path/inode. Do one slow lookup of the
+          -			 * fake qstr, mirroring walk_component(), so the hidden
+          -			 * entry resolves to a negative dentry (-ENOENT) instead
+          -			 * of dereferencing an uninitialized path in step_into().
+          -			 */
+          -			path.dentry = lookup_slow(&susfs_fake_qstr_name,
+          -						  nd->path.dentry, nd->flags);
+          -			if (IS_ERR(path.dentry))
+          -				return PTR_ERR(path.dentry);
+          -			path.mnt = nd->path.mnt;
+          -			error = follow_managed(&path, nd);
+          -			if (unlikely(error < 0))
+          -				return error;
+          -			if (unlikely(d_is_negative(path.dentry))) {
+          -				path_to_nameidata(&path, nd);
+          -				return -ENOENT;
+          -			}
+          -			seq = 0;
+          -			inode = d_backing_inode(path.dentry);
+          -			goto finish_lookup;
+          -		}
+          -#endif
+           		if (likely(error > 0))
+           			goto finish_lookup;
+           
+          R9BEOF
+          patch -p1 -d "$SRC" --no-backup-if-mismatch < "$WORK/R9b_namei.patch"
+          echo "R9b: Backport sus_path (ND_STATE) auf namei.c angewendet"
+          test "$(grep -c LOOKUP_FAST_SUS_PATH_REDIRECT "$SRC/fs/namei.c")" = 0
+          grep -c "is_nd_state_lookup_last_and_open_last\|ND_FLAGS_LOOKUP_LAST\|ND_STATE_OPEN_LAST" "$SRC/fs/namei.c"
 
       - name: fs/stat.c-Hook für BakaSU 35307 einsetzen (vfs_statx_fd, Linux 5.4)
         run: |
@@ -674,7 +969,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240isofix_readdirR9a_NoMount231_fgetpriority_AK3.zip
+          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240bpR9b_readdir_NoMount231_fgetpriority_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -731,7 +1026,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R9a | BOOT ONLY
+          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R9b | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
