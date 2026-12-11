@@ -473,19 +473,8 @@ jobs:
            
           R9BEOF
           patch -p1 -d "$SRC" --no-backup-if-mismatch < "$WORK/R9b_namei.patch"
-          python3 -I - "$SRC" <<'PY'
-          import sys
-          from pathlib import Path
-          namei = Path(sys.argv[1]) / "fs/namei.c"
-          t = namei.read_text()
-          alt = '\t\terror = lookup_fast(nd, &path, &inode, &seq);\n#ifdef CONFIG_KSU_SUSFS_SUS_PATH\n\t\tif (unlikely(error == LOOKUP_FAST_SUS_PATH_REDIRECT)) {\n\t\t\t/*\n\t\t\t * lookup_fast() hid a sus_path last component and did\n\t\t\t * NOT fill in path/inode. Do one slow lookup of the\n\t\t\t * fake qstr, mirroring walk_component(), so the hidden\n\t\t\t * entry resolves to a negative dentry (-ENOENT) instead\n\t\t\t * of dereferencing an uninitialized path in step_into().\n\t\t\t */\n\t\t\tpath.dentry = lookup_slow(&susfs_fake_qstr_name,\n\t\t\t\t\t\t  nd->path.dentry, nd->flags);\n\t\t\tif (IS_ERR(path.dentry))\n\t\t\t\treturn PTR_ERR(path.dentry);\n\t\t\tpath.mnt = nd->path.mnt;\n\t\t\terror = follow_managed(&path, nd);\n\t\t\tif (unlikely(error < 0))\n\t\t\t\treturn error;\n\t\t\tif (unlikely(d_is_negative(path.dentry))) {\n\t\t\t\tpath_to_nameidata(&path, nd);\n\t\t\t\treturn -ENOENT;\n\t\t\t}\n\t\t\tseq = 0;\n\t\t\tinode = d_backing_inode(path.dentry);\n\t\t\tgoto finish_lookup;\n\t\t}\n#endif\n\t\tif (likely(error > 0))\n'
-          neu = '\t\terror = lookup_fast(nd, &path, &inode, &seq);\n\t\tif (likely(error > 0))\n'
-          if t.count(alt) != 1:
-              i = t.find("clean_gen1_open_last_lookups")
-              raise SystemExit("REDIRECT-Anker %d Treffer; Region:\n" % t.count(alt) + t[i:i+1600])
-          namei.write_text(t.replace(alt, neu))
-          print("clean_gen1 REDIRECT-Block entfernt (string-replace)")
-          PY
+          echo "R9b: Backport sus_path (ND_STATE) auf namei.c angewendet"
+          # clean_gen1-REDIRECT-Block existiert im echten Kit nicht; lookup_fast gibt REDIRECT nicht mehr zurueck -> enum weg
           test "$(grep -c LOOKUP_FAST_SUS_PATH_REDIRECT "$SRC/fs/namei.c")" = 0
           grep -c "is_nd_state_lookup_last_and_open_last\|ND_FLAGS_LOOKUP_LAST\|ND_STATE_OPEN_LAST" "$SRC/fs/namei.c"
 
