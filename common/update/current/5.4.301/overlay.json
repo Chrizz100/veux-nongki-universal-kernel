@@ -1353,10 +1353,10 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 4,
-      "base": "8b98ae9133db451b18069e162fd888742f7d2dd3",
+      "ahead": 0,
+      "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
       "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "integrated_commit": "8b98ae9133db451b18069e162fd888742f7d2dd3",
+      "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
       "kernel_paths_changed": [],
       "local_version": 4608,
       "ref": "refs/heads/main",
@@ -1366,10 +1366,10 @@
       "version": "35308"
     },
     "susfs": {
-      "ahead": 4,
-      "base": "bd01caf9ca7c20a2aa87499850c3cc109d9ab88c",
-      "commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-      "integrated_commit": "bd01caf9ca7c20a2aa87499850c3cc109d9ab88c",
+      "ahead": 1,
+      "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+      "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
