@@ -18,7 +18,7 @@ import veux_update_engine as e
 
 KHUSH_REV = "97992b4531c72f32808532e8b0ee060c97b5525c"
 PAYLOAD = "common/khush/payload"
-KERNELS = {"5.4.274"}  # schrittweise erweitern, sobald je Linie verifiziert
+KERNELS = {"5.4.274", "5.4.292", "5.4.293", "5.4.300", "5.4.301", "5.4.302"}  # alle V4-Linien
 
 HOOKED_INCLUDES = (
     "fs/namei.c", "fs/readdir.c", "kernel/sys.c",

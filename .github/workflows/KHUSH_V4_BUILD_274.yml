@@ -2,13 +2,6 @@ name: KHush V4 Bau 5.4.274 (Prep) – KHush in-tree im Updater-V4-Pfad
 
 'on':
   workflow_dispatch: {}
-  push:
-    branches: [prep/khush-updater-v4]
-    paths:
-      - common/scripts/veux_khush.py
-      - common/scripts/veux_release_device.py
-      - common/khush/payload/**
-      - .github/workflows/KHUSH_V4_BUILD_274.yml
 
 jobs:
   build:
