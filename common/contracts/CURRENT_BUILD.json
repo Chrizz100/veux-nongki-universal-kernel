@@ -1,15 +1,15 @@
 {
-  "base_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+  "base_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
   "device_pass_inferred": false,
   "golden_preserved": true,
   "integration_directory": "common/update/current",
   "lineages": {
     "5.4.274": {
-      "artifact_name": "Kernel_5.4.274_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.274_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.274_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.274_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "config_audit": {
-        "actual_config_sha256": "6dc867298b01131e3d4c9668a3199f179102c032f9ae37fada31d0bdaca1d708",
+        "actual_config_sha256": "ba4f8b79367e994992a2b4389744015982081db71740d10a2d47bed7e017ffb4",
         "cfi": "configured-and-core-instrumented",
         "cfi_runtime_test": "not-performed",
         "configuration_unchanged_during_compile": true,
@@ -31,9 +31,9 @@
           }
         },
         "device": false,
-        "embedded_config_sha256": "6dc867298b01131e3d4c9668a3199f179102c032f9ae37fada31d0bdaca1d708",
+        "embedded_config_sha256": "ba4f8b79367e994992a2b4389744015982081db71740d10a2d47bed7e017ffb4",
         "id": "ConfigDiag10",
-        "image_sha256": "1ed13c92318664971180fd721463c8a33960da181764e91dc91955e9195b9923",
+        "image_sha256": "186a1ab23c91da1f642b2b562c3e5ad243f4dca98090430dd6284e7839820b9f",
         "options": {
           "CFI_CLANG": "y",
           "CFI_CLANG_SHADOW": "y",
@@ -140,6 +140,10 @@
               "after": "y",
               "before": "n"
             },
+            "CONFIG_KHUSH": {
+              "after": "y",
+              "before": "n"
+            },
             "CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER": {
               "after": "y",
               "before": "n"
@@ -192,7 +196,7 @@
         }
       },
       "config_compat": {
-        "actual_config_sha256": "6dc867298b01131e3d4c9668a3199f179102c032f9ae37fada31d0bdaca1d708",
+        "actual_config_sha256": "ba4f8b79367e994992a2b4389744015982081db71740d10a2d47bed7e017ffb4",
         "cfi": "configured-and-core-instrumented",
         "device_pass_inferred": false,
         "id": "ConfigDiag10",
@@ -223,15 +227,22 @@
         "source_recipe_blob": "7599e13e10d5ea8ce9e1984076d23a40d7f438ab"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
-      "image_bytes": 34834944,
-      "image_sha256": "1ed13c92318664971180fd721463c8a33960da181764e91dc91955e9195b9923",
-      "integration_overlay_sha256": "6c72729b3111c92b4765f822253d2e9ae313d48140812271bc2a67d57cf2cfb8",
+      "image_bytes": 34966016,
+      "image_sha256": "186a1ab23c91da1f642b2b562c3e5ad243f4dca98090430dd6284e7839820b9f",
+      "integration_overlay_sha256": "b46a1de77fd1b493b1f09600b333954f33a91ed195bebfcf077a828f9174b024",
       "kernel": "5.4.274",
       "kernelrelease": "5.4.274-qgki-g82179e362f33",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.274",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.274_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "94a4f85bde489f7d113e62997ca9ee88a05c9d0128f1bfa460c79144b4a8b913",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.274_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "8f68ef3386d986b7f9047d41eaa17275e0efa4e000a58d4f8bbf0e3f26be9eb0",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [
         {
           "device": false,
@@ -258,8 +269,8 @@
         }
       ],
       "static_boot": true,
-      "static_boot_sha256": "71dbc975fc06a909755b409ade057ea86cf5f5db2f073624771055978f4dc1b1",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "fecae2770693e1a32c867c8796ebae4d41cd82de71476746a050094ea39ebdcd",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -274,23 +285,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -324,8 +337,8 @@
       "warnings": 1
     },
     "5.4.292": {
-      "artifact_name": "Kernel_5.4.292_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.292_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.292_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.292_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -338,20 +351,27 @@
         "source_recipe_blob": "724b1e19556bacc7b3ad4c8dfe3b1900082ec127"
       },
       "dtb_sha256": "51e74d728f6a344738d29a5afd7221c9caf7d81d135de27f9843fd379e278e25",
-      "image_bytes": 34058752,
-      "image_sha256": "e30f0ea2f60f7110609b7f9fb7255546ee70d7b5ec7f3149f3005add41ac492f",
-      "integration_overlay_sha256": "2286b91bad59cf6c3f9728fc564089404975dbdbe524fa0f369ef9f894fd4bcc",
+      "image_bytes": 34189824,
+      "image_sha256": "2645ac8c1c70370a3a8c95ad752b3e105abba558175cd2a6ecc42108c227548e",
+      "integration_overlay_sha256": "943d79383ee430a5532ac61c7d24a926d1de2ff6a526da268e72273431ab576f",
       "kernel": "5.4.292",
       "kernelrelease": "5.4.292-veid-veux",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.292",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.292_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "01cf23d5f6d59b53ed6710c0f54a42af56e10d5ee172d7ab974534e75da00a14",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.292_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "f0fb0bab849be305d2967985816b0da7b4ddf8507078686f182671ed9c7207a9",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "d23220fcb08d43d9179dc2301d770cb03843f8abd70f533e706431ebfb8f3054",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "f6c286db59b3a38a541a516f569d1bedbb79da3c0083a33026d0570e3e8c8bdb",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -366,23 +386,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -394,8 +416,8 @@
       "warnings": 9
     },
     "5.4.293": {
-      "artifact_name": "Kernel_5.4.293_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.293_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.293_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.293_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -408,20 +430,27 @@
         "source_recipe_blob": "25a7a1c3d51194e26cfd929f85a81045dbdfac7b"
       },
       "dtb_sha256": "51e74d728f6a344738d29a5afd7221c9caf7d81d135de27f9843fd379e278e25",
-      "image_bytes": 34058752,
-      "image_sha256": "8431df5b0c7c13b4dab35609e5a7ca18a281276fcc81712facf86e6df8f108a7",
-      "integration_overlay_sha256": "de21c6af0740a11b1470c040acd21fcff8cde10ee9cf1b13e274464b2dad298d",
+      "image_bytes": 34189824,
+      "image_sha256": "478d2e1c710c3b537d02f2e86a7690bd5f6e9cc205d3de9e411137927429b2ca",
+      "integration_overlay_sha256": "20e9582f4064276fe905836a6bc15c83811bccedb0e7506d7c35999c1c647f5f",
       "kernel": "5.4.293",
       "kernelrelease": "5.4.293-veid-veux",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.293",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.293_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "d0c47465f578e39d1f500a90d62f4fdcb46602d4479d772dfd1271a00e9d0ee1",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.293_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "28869b0d3519ce07a57a37720d698fd91c3b662764fa9f591d89beb853b25775",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "5f8868b50960c4901b65f73fd49f534db2b19f856bfc3c56c344d7bcb4ca710c",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "c0bc5de5ffbe412a945fbb661e6b2d09355aa2da74b4d1c866a1f69b97a5739d",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -436,23 +465,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -464,8 +495,8 @@
       "warnings": 9
     },
     "5.4.300": {
-      "artifact_name": "Kernel_5.4.300_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.300_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.300_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.300_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -477,20 +508,27 @@
         "source_recipe_blob": "06cee54d544cb69db2f334b3d3ef99f37a6eaf19"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
-      "image_bytes": 29977088,
-      "image_sha256": "abbbb5d54855982735912fba49abc7a5a6997302dc580b96455f3fc0c09a2532",
-      "integration_overlay_sha256": "a89ddb4165eedcc0e826f8070da6967978521defcda69bea100b7e0c026cfe7c",
+      "image_bytes": 30108160,
+      "image_sha256": "b50e43ee4b014ec130a4cb07a92bdb03918a8cdd74499496a9c8d256b3be1fca",
+      "integration_overlay_sha256": "045fa2c16873ccc9292a2f04518767f064bc05f475cdc511ebf0e513d59df8a1",
       "kernel": "5.4.300",
       "kernelrelease": "5.4.300-qgki-g82179e362f33",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.300",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.300_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "53f408b0a49e89439d7ef7620adf8d78f61adeaf46903d6b26670f9f0e33edd8",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.300_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "7d716de081d2963bcd62406ad6eeb5259ac99da4e5950cc4c7cca96dcecd4da8",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "1bec705be2f245e3ef95d41505b68ad51312021d8aa9fe7e7d4b41fea09f5b79",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "720b6d321da1bec6d0f9c089cab456dfd92254f403cecbb36803ab88d70dd33f",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -505,23 +543,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -533,8 +573,8 @@
       "warnings": 2
     },
     "5.4.301": {
-      "artifact_name": "Kernel_5.4.301_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.301_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.301_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.301_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -546,20 +586,27 @@
         "source_recipe_blob": "0943d45b4872f950ede3af03c4fb758a2f1897bf"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
-      "image_bytes": 29977088,
-      "image_sha256": "1e92fad07b8d282eca2f4fd61ab13506a344984ee93189cadf8764c7db8945a3",
-      "integration_overlay_sha256": "a8f26fb58b0c241ef120e0f4ecda3a83dc813c76a7a71fb2e5e24481d1130733",
+      "image_bytes": 30108160,
+      "image_sha256": "f67f675762489f458010ad91277a0d0577ca1198f619e4ead006d8a1bbde88b3",
+      "integration_overlay_sha256": "56eba9694bcb373a30b9bf64e4dc78681639b7a84ca62c4e506cf79822f121a7",
       "kernel": "5.4.301",
       "kernelrelease": "5.4.301-qgki-g82179e362f33",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.301",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.301_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "4a10e91552af4225d16dd889084b633ea53b120b6a227719e118718057a8edd1",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.301_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "840e7c65dd2ae8d0ec1d37b0c2ac6721457b965a398f54810b9ef70a1bbe9e55",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "6cc1a118ae6a83bb5623517fa0155ad6bf4d3585af397a10814400cec6464bd7",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "f9c1c008e8eba4ff1e393f5c8282c8b4839c0eabedb8d9723d26cd2749645151",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -574,23 +621,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -602,8 +651,8 @@
       "warnings": 3
     },
     "5.4.302": {
-      "artifact_name": "Kernel_5.4.302_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23",
-      "boot_file": "Kernel_5.4.302_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_boot.img",
+      "artifact_name": "Kernel_5.4.302_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23",
+      "boot_file": "Kernel_5.4.302_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -615,20 +664,27 @@
         "source_recipe_blob": "724e67bd50fdd276b47f8ed8a553566cba4108a7"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
-      "image_bytes": 29977088,
-      "image_sha256": "f9d738eb3266019deb62e144a6f6b3ad5b05e4625afe946399cd572c91bdf0d5",
-      "integration_overlay_sha256": "cf16f91e122654e7a11a739975995545c40e72e10e9d0e856364b8c0b74d53f1",
+      "image_bytes": 30108160,
+      "image_sha256": "093c788130aefc9b55412f44f34479a88d1e78517a863c2ef45d32515ed2e3f6",
+      "integration_overlay_sha256": "0f36406ab4562de19c9b1ca8a90bedb40893aa9c208379960182d78dbf5b9242",
       "kernel": "5.4.302",
       "kernelrelease": "5.4.302-qgki-g82179e362f33",
+      "khush_fixes": [
+        {
+          "id": "khush-intree",
+          "kernel": "5.4.302",
+          "rev": "97992b4531c72f32808532e8b0ee060c97b5525c"
+        }
+      ],
       "package": true,
-      "package_file": "Kernel_5.4.302_ReSukiSU_35308_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
-      "package_sha256": "6d7b5028bb3897d0c6bdf95bae5a5ee9b851ae08e638b83b68481e93c8afbb2b",
-      "repository_sha": "7870ececd3906945dd97853a3469aa3f849db16e",
+      "package_file": "Kernel_5.4.302_ReSukiSU_35309_SUSFS_2.4.0_NoMount_23_AnyKernel.zip",
+      "package_sha256": "bd88b575ac9759008d5de48ea80ec8ddc54ddf96a3dab9225fd54f4997b70476",
+      "repository_sha": "0d941f82d56c950fa048c3809a0c6c031ed79ed1",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "b1071f060e9cc2c2515e35a6b395ed7d79862da1a16d32cc6b58267be11e7629",
-      "target_manifest_sha256": "bac13f64af02004d4894d093373f1d9e346cc9aad485b7bf2a8090a90b5150d2",
+      "static_boot_sha256": "c9a899711e5f9257cd16f2d4fb5cff1245bfc5cd9b641d62572e065f687cdd1d",
+      "target_manifest_sha256": "06318d49b9a15c54c4808d7cf8fc80fdf97498f7f343834a46844699abaf3b75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -643,23 +699,25 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 0,
+          "ahead": 1,
           "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+          "commit": "963810b7a14406599ced98b8d64107921b01a951",
           "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-          "kernel_paths_changed": [],
-          "local_version": 4608,
+          "kernel_paths_changed": [
+            "kernel/hook/arm32/patch_memory.c"
+          ],
+          "local_version": 4609,
           "ref": "refs/heads/main",
           "tag": "v4.2.0-rc3",
           "uapi": 6,
           "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-          "version": "35308"
+          "version": "35309"
         },
         "susfs": {
           "ahead": 1,
-          "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-          "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-          "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+          "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+          "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+          "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
           "kernel_paths_changed": [],
           "ref": "refs/heads/gki-android13-5.10",
           "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -672,7 +730,7 @@
     }
   },
   "repository_mutation": true,
-  "run_id": "49121805217",
+  "run_id": "50149600915",
   "source_directory": "third_party/current",
   "source_sha256": {
     "nomount/LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
@@ -690,7 +748,7 @@
     "resukisu/kernel/.vscode/c_cpp_properties.json": "6804923b4b778af108130ad69acc0c698bc4a35997d90e5287536053211cf901",
     "resukisu/kernel/.vscode/generate_compdb.py": "c5e9abcdbc21ad753285021fef87f46964e75d92957665faac3948cb1a2199e7",
     "resukisu/kernel/.vscode/tasks.json": "d6bd34770ac32d1d74b308404eff2690f3296abf81b79ce74a8841f8754656a3",
-    "resukisu/kernel/Kbuild": "3c64171825b6f76cd0312edfbdb14f3eabbb11a2c919fb6c286e38b51273653c",
+    "resukisu/kernel/Kbuild": "0ff8e77039eeddb21b5e7dc8e2122777d5bdbabbc7d21b5283cca3268d9746e9",
     "resukisu/kernel/Kconfig": "5cc118cbf4132b78b2d83cb65ea76f93ea604279d6eb3881be2c9475c56bb983",
     "resukisu/kernel/LICENSE": "f9c375a1be4a41f7b70301dd83c91cb89e41567478859b77eef375a52d782505",
     "resukisu/kernel/Makefile": "0f3e28f59311db0c8383600f0294cec5b8e4d6cc0fb229b5723b9ff539e08992",
@@ -720,7 +778,7 @@
     "resukisu/kernel/feature/sucompat.h": "e18cda16748775dc9a3d53710fe2601a20c3a81c207114f127ad84eb61539473",
     "resukisu/kernel/feature/sulog.c": "4786ecb0185badff45d8ac55e395bb3ff4c1539480719e08adff5266a283b1d1",
     "resukisu/kernel/feature/sulog.h": "753991b56d0b4c431cfc33a8deea683fa57b6f05ee13c8d66028a921e69eb046",
-    "resukisu/kernel/hook/arm32/patch_memory.c": "9689456a1c4853b5c15acaa43af57c61e2f2eaf685b90963ad7989132a0e6947",
+    "resukisu/kernel/hook/arm32/patch_memory.c": "212ed2b118eb6dd209af8460c9a51f01a9c239658ad3a58b9baa41278121d2ab",
     "resukisu/kernel/hook/arm64/patch_memory.c": "965ecc627c3206a08feee2076163638cfbb7bee938bd40e12dfb3089e1711692",
     "resukisu/kernel/hook/arm64/syscall_hook.c": "02491071d5573b8c52cb1f4e9f86c83afd1af062c54e25bd1b03c9f4e687e35e",
     "resukisu/kernel/hook/lsm_hook_magic.c": "d2edf53fcfe9f0cf041998279aad91f9424404968464bbc9836968ecdfdbfe56",
@@ -866,7 +924,7 @@
     "resukisu/uapi/supercall.h": "ca9b0db60a58ad8252d268f75b4283676e2fb95c5274d5b8f482ac74607e7d9d",
     "susfs/LICENSE": "3da27bc7c6a063f498b4278372d48e113453f93aecc709f44276e278fc0cac12",
     "susfs/kernel_patches/50_add_susfs_in_gki-android13-5.10.patch": "828f15d8a2c401e9e16b9d5004626a177a4c12c7ccb13e7e422ffea75fb50691",
-    "susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch": "c46d1f433d2faad127be0c2fe69c8ad902dbac612db47f5690ab955c83358336",
+    "susfs/kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch": "eca0132a9ed39ec47fa08d453402fba10364c522dbedab3a067fbd351f3dba2e",
     "susfs/kernel_patches/fs/susfs.c": "660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806",
     "susfs/kernel_patches/include/linux/susfs.h": "763a502a37c3ffa3807ba2cab46af31807b8bd87cccb86d12e552d0532a96573",
     "susfs/kernel_patches/include/linux/susfs_def.h": "e8a1cee4b41bcdce43998ae337e60fca9888b2f8bea47074fe3b3377220794d8"
@@ -886,23 +944,25 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 0,
+      "ahead": 1,
       "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+      "commit": "963810b7a14406599ced98b8d64107921b01a951",
       "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "kernel_paths_changed": [],
-      "local_version": 4608,
+      "kernel_paths_changed": [
+        "kernel/hook/arm32/patch_memory.c"
+      ],
+      "local_version": 4609,
       "ref": "refs/heads/main",
       "tag": "v4.2.0-rc3",
       "uapi": 6,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35308"
+      "version": "35309"
     },
     "susfs": {
       "ahead": 1,
-      "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-      "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-      "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+      "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+      "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",

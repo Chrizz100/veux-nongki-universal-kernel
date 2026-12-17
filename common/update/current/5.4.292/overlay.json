@@ -13,7 +13,7 @@
     ".resukisu/kernel/Kbuild": {
       "after": {
         "mode": 420,
-        "sha256": "3c64171825b6f76cd0312edfbdb14f3eabbb11a2c919fb6c286e38b51273653c"
+        "sha256": "0ff8e77039eeddb21b5e7dc8e2122777d5bdbabbc7d21b5283cca3268d9746e9"
       },
       "before": {
         "mode": 420,
@@ -198,6 +198,16 @@
       "before": {
         "mode": 420,
         "sha256": "fdba5c3f8bb537ab9c4be098484a8fdd9951b76fb72ad832e17db2433dbf1bc3"
+      }
+    },
+    ".resukisu/kernel/hook/arm32/patch_memory.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "212ed2b118eb6dd209af8460c9a51f01a9c239658ad3a58b9baa41278121d2ab"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "9689456a1c4853b5c15acaa43af57c61e2f2eaf685b90963ad7989132a0e6947"
       }
     },
     ".resukisu/kernel/hook/arm64/patch_memory.c": {
@@ -1262,7 +1272,7 @@
     "fs/susfs.c": {
       "after": {
         "mode": 420,
-        "sha256": "cddc1478011439f59956ad093479618b53060b9a12fa77f10dee65d8620d4825"
+        "sha256": "6592f45b9ba3cff6924c125b47495e7b093dfc6063fbd76344248e20ac69fa37"
       },
       "before": {
         "mode": 420,
@@ -1306,23 +1316,25 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 0,
+      "ahead": 1,
       "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+      "commit": "963810b7a14406599ced98b8d64107921b01a951",
       "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "kernel_paths_changed": [],
-      "local_version": 4608,
+      "kernel_paths_changed": [
+        "kernel/hook/arm32/patch_memory.c"
+      ],
+      "local_version": 4609,
       "ref": "refs/heads/main",
       "tag": "v4.2.0-rc3",
       "uapi": 6,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35308"
+      "version": "35309"
     },
     "susfs": {
       "ahead": 1,
-      "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-      "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-      "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+      "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+      "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",

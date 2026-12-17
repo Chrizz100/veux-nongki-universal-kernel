@@ -1,13 +1,15 @@
 {
-  "ahead": 0,
+  "ahead": 1,
   "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-  "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+  "commit": "963810b7a14406599ced98b8d64107921b01a951",
   "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-  "kernel_paths_changed": [],
-  "local_version": 4608,
+  "kernel_paths_changed": [
+    "kernel/hook/arm32/patch_memory.c"
+  ],
+  "local_version": 4609,
   "ref": "refs/heads/main",
   "tag": "v4.2.0-rc3",
   "uapi": 6,
   "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-  "version": "35308"
+  "version": "35309"
 }

@@ -2523,9 +2523,9 @@ struct watch_dir {
 	struct fsnotify_mark *mark;
 };
 
-static struct fsnotify_group *g;
+static struct fsnotify_group *susfs_fsnotify_group;
 
-static struct watch_dir g_watch = { .path = "/data/media/0", // we choose the underlying f2fs /data/media/0 instead of the FUSE /sdcard
+static struct watch_dir susfs_watch_dir_data_media_0 = { .path = "/data/media/0", // we choose the underlying f2fs /data/media/0 instead of the FUSE /sdcard
 									.mask = (FS_EVENT_ON_CHILD | FS_ISDIR | FS_OPEN_PERM) };
 
 static int add_mark_on_inode(struct inode *inode, u32 mask,
@@ -2544,17 +2544,17 @@ static void susfs_sdcard_cleanup_fn(struct work_struct *work)
 	SUSFS_LOGI("/sdcard is decrypted\n");
 	SUSFS_LOGI("cleaning up fsnotify sdcard watch\n");
 
-	grp = xchg(&g, NULL);
+	grp = xchg(&susfs_fsnotify_group, NULL);
 	if (grp)
 		fsnotify_destroy_group(grp);
 
-	inode = xchg(&g_watch.inode, NULL);
+	inode = xchg(&susfs_watch_dir_data_media_0.inode, NULL);
 	if (inode)
 		iput(inode);
 
-	if (g_watch.kpath.mnt) {
-		path_put(&g_watch.kpath);
-		memset(&g_watch.kpath, 0, sizeof(g_watch.kpath));
+	if (susfs_watch_dir_data_media_0.kpath.mnt) {
+		path_put(&susfs_watch_dir_data_media_0.kpath);
+		memset(&susfs_watch_dir_data_media_0.kpath, 0, sizeof(susfs_watch_dir_data_media_0.kpath));
 	}
 }
 
@@ -2639,17 +2639,17 @@ static int add_mark_on_inode(struct inode *inode, u32 mask,
 
 /* From KernelSU */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 18, 0)
-	fsnotify_init_mark(m, g);
+	fsnotify_init_mark(m, susfs_fsnotify_group);
 	m->mask = mask;
 	ret = fsnotify_add_inode_mark(m, inode, 0);
 #elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 12, 0)
-	fsnotify_init_mark(m, g);
+	fsnotify_init_mark(m, susfs_fsnotify_group);
 	m->mask = mask;
 	ret = fsnotify_add_mark(m, inode, NULL, 0);
 #else
 	fsnotify_init_mark(m, m_free);
 	m->mask = mask;
-	ret = fsnotify_add_mark(m, g, inode, NULL, 0);
+	ret = fsnotify_add_mark(m, susfs_fsnotify_group, inode, NULL, 0);
 #endif
 
 	/* Drop caller's initial reference; group/connector holds its own on success. */
@@ -2703,13 +2703,13 @@ static int susfs_sdcard_monitor_fn(void *data)
 		susfs_disable_sdcard_not_decrypted();
 		return PTR_ERR(grp);
 	}
-	WRITE_ONCE(g, grp);
+	WRITE_ONCE(susfs_fsnotify_group, grp);
 
-	ret = watch_one_dir(&g_watch);
+	ret = watch_one_dir(&susfs_watch_dir_data_media_0);
 
 	SUSFS_LOGI("ret: %d\n", ret);
 	if (ret) {
-		grp = xchg(&g, NULL);
+		grp = xchg(&susfs_fsnotify_group, NULL);
 		if (grp)
 			fsnotify_destroy_group(grp);
 		susfs_disable_sdcard_not_decrypted();
