@@ -62,8 +62,8 @@ def _v4_pairs():
             pairs.append((rel, 'source "drivers/android/Kconfig"',
                           'source "drivers/android/Kconfig"\nsource "drivers/khush/Kconfig"', 1))
         elif rel == "drivers/Makefile":
-            pairs.append((rel, 'obj-$(CONFIG_ANDROID) += android/',
-                          'obj-$(CONFIG_ANDROID) += android/\nobj-$(CONFIG_KHUSH) += khush/', 1))
+            pairs.append((rel, 'obj-$(CONFIG_ANDROID)\t\t+= android/',
+                          'obj-$(CONFIG_ANDROID)\t\t+= android/\nobj-$(CONFIG_KHUSH)\t\t+= khush/', 1))
         elif rel == "fs/readdir.c" and n == 5:
             pairs.append((rel, _READDIR_OLD, _READDIR_NEW, 5))
         else:
