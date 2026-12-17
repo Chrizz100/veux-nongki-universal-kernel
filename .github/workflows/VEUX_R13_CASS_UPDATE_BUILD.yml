@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R9b – sus_path Backport-Architektur (namei), readdir breiter, BakaSU 35307, SUSFS 2.4.0, fgetpriority, NoMount 2.3.1
+name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU 35307, SUSFS 2.4.0, NoMount 2.3.1
 
 'on':
   workflow_dispatch:
@@ -6,12 +6,17 @@ name: VEUX R13 CASS R9b – sus_path Backport-Architektur (namei), readdir breit
     branches: [main]
     paths:
       - .github/workflows/VEUX_R13_CASS_UPDATE_BUILD.yml
+      - khush_apply.py
 
 permissions:
   contents: read
 
 jobs:
   kernel:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [fgp, nofgp]
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     defaults:
@@ -650,6 +655,42 @@ jobs:
           noetig 'susfs_parse_sus_path_app_strings()' KernelSU/kernel/manager/throne_tracker.c
           exit $fehler
 
+      - name: KHush-Applikator aus exp/khush laden
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: khushctl
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /khush_apply.py
+
+      - name: KHush in-tree einsetzen (exp - Binder/VFS App- und Ordner-Hiding)
+        env:
+          KHUSH_REV: 97992b4531c72f32808532e8b0ee060c97b5525c
+        run: |
+          set -euo pipefail
+          kh="$WORK/khush-src"
+          rm -rf "$kh"
+          git clone --quiet --no-checkout https://github.com/RabehX/KHush.git "$kh"
+          git -C "$kh" checkout --quiet "$KHUSH_REV"
+          test -f "$kh/patches/khush_intree.c"
+          install -D -m0644 "$kh/patches/include/linux/khush.h" "$SRC/include/linux/khush.h"
+          mkdir -p "$SRC/drivers/khush/core"
+          cp "$kh/patches/Kconfig"        "$SRC/drivers/khush/Kconfig"
+          cp "$kh/patches/Makefile"       "$SRC/drivers/khush/Makefile"
+          cp "$kh/patches/khush_intree.c" "$SRC/drivers/khush/khush_intree.c"
+          cp "$kh"/core/*.c "$kh"/core/*.h "$SRC/drivers/khush/core/"
+          # Build-System-Fix fuer O=-Build (getrennter Objektbaum): -I$(src) loest sonst nicht auf
+          sed -i 's#-I$(src)/core#-I$(srctree)/$(src)/core#' "$SRC/drivers/khush/Makefile"
+          grep -q 'srctree)/$(src)/core' "$SRC/drivers/khush/Makefile"
+          # Minimal-Hooks (App-/Ordner-Hiding + prctl-Steuerung); getpriority/ioprio/writev bewusst ausgelassen
+          python3 -I "$GITHUB_WORKSPACE/khushctl/khush_apply.py" "$SRC"
+          for f in fs/namei.c fs/readdir.c kernel/sys.c drivers/android/binder.c drivers/android/binder_alloc.c; do
+            grep -q '#include <linux/khush.h>' "$SRC/$f" || { echo "khush.h-Include fehlt in $f"; exit 1; }
+          done
+          test "$(grep -c khush_vfs_should_hide_dirent "$SRC/fs/readdir.c")" = 5
+          echo "KHush in-tree gesetzt (Rev $KHUSH_REV)"
+
       - name: Android-Clang aus dem Cache laden
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -674,17 +715,27 @@ jobs:
           export KBUILD_BUILD_VERSION=4 KBUILD_FIXED_SCM_SUFFIX=-g82179e362f33
           export KBUILD_BUILD_TIMESTAMP='Thu Dec 5 14:47:59 UTC 2024' SOURCE_DATE_EPOCH=1733410079
           cp "$KIT/referenz/R13.config" "$OUT/.config"
-          "$SRC/scripts/config" --file "$OUT/.config" --enable KSU_SUSFS_SUS_PATH --enable FGETPRIORITY
+          "$SRC/scripts/config" --file "$OUT/.config" --enable KSU_SUSFS_SUS_PATH --enable KHUSH
+          if [ "${{ matrix.variant }}" = "fgp" ]; then
+            "$SRC/scripts/config" --file "$OUT/.config" --enable FGETPRIORITY
+          else
+            "$SRC/scripts/config" --file "$OUT/.config" --disable FGETPRIORITY
+          fi
           kmake=(make -C "$SRC" O="$OUT" ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1
                  "KCFLAGS=-D__ANDROID_COMMON_KERNEL__ -I$OUT/security/selinux -gline-tables-only")
           jobs=$(nproc)
           "${kmake[@]}" olddefconfig 2>&1 | tee "$LOGS/konfiguration.log"
           cp "$OUT/.config" "$LOGS/kernel.config"
-          for option in SCHED_CASS KSU KSU_SUSFS KSU_SUSFS_SUS_PATH NOMOUNT IKCONFIG FGETPRIORITY; do
+          for option in SCHED_CASS KSU KSU_SUSFS KSU_SUSFS_SUS_PATH NOMOUNT IKCONFIG KHUSH; do
             grep -Fxq "CONFIG_$option=y" "$OUT/.config" || { echo "Konfigurationsoption fehlt: $option"; exit 1; }
           done
+          if [ "${{ matrix.variant }}" = "fgp" ]; then
+            grep -Fxq "CONFIG_FGETPRIORITY=y" "$OUT/.config" || { echo "fgp-Variante: FGETPRIORITY fehlt"; exit 1; }
+          else
+            ! grep -Fxq "CONFIG_FGETPRIORITY=y" "$OUT/.config" || { echo "nofgp-Variante: FGETPRIORITY ist AN"; exit 1; }
+          fi
           "${kmake[@]}" -j"$jobs" init/version.o security/selinux/ 2>&1 | tee "$LOGS/vorbereitung.log"
-          "${kmake[@]}" -j"$jobs" fs/nomount/ drivers/kernelsu/ 2>&1 | tee "$LOGS/treiber.log"
+          "${kmake[@]}" -j"$jobs" fs/nomount/ drivers/kernelsu/ drivers/khush/ 2>&1 | tee "$LOGS/treiber.log"
           "${kmake[@]}" -j"$jobs" Image dtbs modules 2>&1 | tee "$LOGS/kernelbau.log"
 
       - name: Versionen im gelinkten Image und R13-Modulschnittstelle prüfen
@@ -698,6 +749,12 @@ jobs:
           bash "$SRC/scripts/extract-ikconfig" "$image" > "$WORK/embedded.config"
           cmp "$OUT/.config" "$WORK/embedded.config"
           grep -Fxq 'CONFIG_KSU_SUSFS_SUS_PATH=y' "$WORK/embedded.config"
+          grep -Fxq 'CONFIG_KHUSH=y' "$WORK/embedded.config"
+          if [ "${{ matrix.variant }}" = "fgp" ]; then
+            grep -Fxq 'CONFIG_FGETPRIORITY=y' "$WORK/embedded.config"
+          else
+            ! grep -Fxq 'CONFIG_FGETPRIORITY=y' "$WORK/embedded.config"
+          fi
           test "$(cat "$OUT/include/config/kernel.release")" = 5.4.274-qgki-g82179e362f33
           echo "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37  $dtb" | sha256sum -c -
           LC_ALL=C sort "$KIT/referenz/R13.Module.symvers" > "$WORK/abi.r13"
@@ -737,7 +794,7 @@ jobs:
       - name: Gebauten Kernel hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-Kernel-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-KHush-Kernel-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/artefakt/
           if-no-files-found: error
           retention-days: 7
@@ -937,7 +994,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_CASS_5.4.274_BakaSU35307_SUSFS240bpR9b_readdir_NoMount231_fgetpriority_AK3.zip
+          zip_name=VEUX_R13_5.4.274_BakaSU35307_SUSFS240_NoMount231_KHush_${{ matrix.variant }}_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -994,7 +1051,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 CASS 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 R9b | BOOT ONLY
+          kernel.string=VEUX R13 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 KHush-intree-${{ matrix.variant }} R9b | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -1132,7 +1189,7 @@ jobs:
       - name: boot.img und AK3 hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-Boot-und-AK3-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-KHush-Boot-und-AK3-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/boot/ausgabe/
           if-no-files-found: error
           retention-days: 14
@@ -1141,7 +1198,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-Bauprotokolle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-KHush-Bauprotokolle-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/nachweise/
           if-no-files-found: warn
           retention-days: 14
+
