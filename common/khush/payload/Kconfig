@@ -2,7 +2,7 @@
 config KHUSH
 	bool "KHush Kernel Binder IPC and VFS Package Filter"
 	depends on ANDROID_BINDER_IPC && ARM64
-	default n
+	default y
 	help
 	  Enables in-kernel Binder IPC and VFS package filtering controlled by
 	  userspace khush-ctl policy (empty by default).
