@@ -1,72 +1,54 @@
 #!/usr/bin/env python3
-"""KHush-Probe: materialisiert den integrierten V4-Quellbaum einer Linie
-(Basiskernel + BakaSU/SUSFS/NoMount) und sichert die KHush-Hook-Zieldateien
-sowie veux_defconfig – OHNE zu kompilieren. Liefert die reale Datengrundlage,
-um je Linie den KHush-Patch zu erzeugen und die Config-Audit-Neufassung
-vorzubereiten. Verändert nichts am Repo.
+"""KHush-Probe (korrigiert): materialisiert den Stock-Basiskernel einer Linie
+und prueft die KHush-Anker der NICHT vom Overlay geaenderten Basis-Dateien
+(kernel/sys.c, drivers/android/binder.c, binder_alloc.c, drivers/Kconfig,
+drivers/Makefile). fs/namei.c und fs/readdir.c werden separat gegen den
+committeten Overlay geprueft (integrationsveraendert). Kein apply_update,
+kein Compile. Verändert nichts am Repo.
 """
-import hashlib
-import json
+import importlib.util
 import sys
 from pathlib import Path
 
 import veux_source_transport as transport
-import veux_release as r
 import veux_update_engine as e
 
 label = sys.argv[1]
-bundle = Path(sys.argv[2])   # resolve --work (enthält targets.json + Komponenten)
-work = Path(sys.argv[3])     # neues Arbeitsverzeichnis
-out = Path(sys.argv[4])      # Ausgabeverzeichnis (wird als Artefakt hochgeladen)
+work = Path(sys.argv[2])
 work.mkdir(parents=True, exist_ok=True)
-out.mkdir(parents=True, exist_ok=True)
 
-targets = json.loads((bundle / "targets.json").read_text())
-print("LABEL:", label, "| repository_sha:", targets.get("repository_sha"))
+# khush_apply.py liegt im Repo-Root (seit Stufe A auf main/prep)
+spec = importlib.util.spec_from_file_location("khush_apply", str(e.REPO / "khush_apply.py"))
+ka = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ka)
 
-state = transport.materialize(label, work)
-src = Path(state["source"])
-print("SOURCE:", src)
-
-before = r.inventory(src)
-mode = "replay_current"
-try:
-    replayed = r.replay_current(src, label, targets)
-except Exception as exc:  # noqa: BLE001
-    replayed = False
-    print("replay_current Ausnahme:", exc)
-if not replayed:
-    mode = "apply_update"
-    e.apply_update(src, state, bundle, work)
-print("INTEGRATION_MODE:", mode)
-
-targets_files = [
-    "fs/namei.c",
-    "fs/readdir.c",
+BASE_FILES = {
     "kernel/sys.c",
     "drivers/android/binder.c",
     "drivers/android/binder_alloc.c",
     "drivers/Kconfig",
     "drivers/Makefile",
-    "arch/arm64/configs/veux_defconfig",
-]
-lines = []
-for rel in targets_files:
-    p = src / rel
-    if p.exists() and p.is_file():
-        data = p.read_bytes()
-        (out / rel.replace("/", "__")).write_bytes(data)
-        lines.append(f"{hashlib.sha256(data).hexdigest()}  {rel}  ({len(data)} B)")
-    else:
-        lines.append(f"MISSING  {rel}")
+}
 
-# Kontext fuer Ankerfitting: existiert KHush schon (soll NICHT), und wo sitzt der SUSFS-readdir-Hook?
-notes = [
-    f"drivers/khush exists: {(src / 'drivers/khush').exists()}",
-    f"CONFIG_KHUSH in defconfig: "
-    f"{'arch/arm64/configs/veux_defconfig' in targets_files and (src / 'arch/arm64/configs/veux_defconfig').exists() and 'CONFIG_KHUSH' in (src / 'arch/arm64/configs/veux_defconfig').read_text(errors='replace')}",
-]
-(out / "MANIFEST.txt").write_text("\n".join(lines) + "\n\n" + "\n".join(notes) + "\n")
-print("\n".join(lines))
-print("\n".join(notes))
+state = transport.materialize(label, work)
+src = Path(state["source"])
+print("LABEL:", label, "| SOURCE:", src)
+print("=== Anker-Check Basis-Dateien (Stock, nicht overlay-verändert) ===")
+ok = mis = 0
+for path, old, new, n in ka.PAIRS:
+    if path not in BASE_FILES:
+        continue
+    p = src / path
+    if not (p.exists() and p.is_file()):
+        print(f"  [MISSING_FILE] {path}")
+        mis += 1
+        continue
+    c = p.read_text(errors="replace").count(old)
+    if c == n:
+        ok += 1
+        print(f"  [OK] {path}: {n}x :: {old[:48].strip()!r}")
+    else:
+        mis += 1
+        print(f"  [MISMATCH] {path}: erwartet {n}x, gefunden {c}x :: {old[:48].strip()!r}")
+print(f"RESULT base-files OK={ok} MISMATCH={mis}")
 print("PROBE_OK")
