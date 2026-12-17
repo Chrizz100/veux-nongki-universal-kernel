@@ -2,6 +2,10 @@ name: KHush V4 Bau – restliche Linien (Prep, Matrix 293/292/300/301/302)
 
 'on':
   workflow_dispatch: {}
+  push:
+    branches: [prep/khush-updater-v4]
+    paths:
+      - .github/workflows/KHUSH_V4_BUILD_ALL.yml
 
 jobs:
   build:
