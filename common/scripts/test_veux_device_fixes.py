@@ -17,6 +17,7 @@ import veux_release_device as d
 import veux_rpm_fixes as rpm
 import veux_rpm24 as rpm24
 import veux_wakeup_fixes as wakeup
+import veux_khush as khush
 import veux_release as r
 import veux_update_engine as e
 import test_veux_release as release_tests
@@ -275,8 +276,11 @@ class DeviceTests(unittest.TestCase):
                         if fail_fix == 'wakeup':
                             raise e.Blocked('injected wakeup drift')
                         return wakeup.expected('5.4.274')
+                    def apply_khush(*unused):
+                        events.append('khush')
+                        return khush.expected('5.4.274')
                     def compile(label, state, targets, work, jobs):
-                        self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified', 'wakeup', 'wakeup_verified'])
+                        self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified', 'wakeup', 'wakeup_verified', 'khush', 'khush_verified'])
                         events.append('compile')
                         image = work / 'Image'
                         image.write_bytes(b'kernel')
@@ -306,6 +310,8 @@ class DeviceTests(unittest.TestCase):
                             (rpm24, 'verify_composed_source', dict(side_effect=lambda *a: events.append('rpm24_composed_verified'))),
                             (wakeup, 'apply', dict(side_effect=apply_wakeup)),
                             (wakeup, 'verify_source', dict(side_effect=lambda *a: events.append('wakeup_verified'))),
+                            (khush, 'apply', dict(side_effect=apply_khush)),
+                            (khush, 'verify_source', dict(side_effect=lambda *a: events.append('khush_verified'))),
                             (wakeup, 'verify_build', dict(return_value=['wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show'])),
                             (compat, 'compile_kernel', dict(side_effect=compile)),
                             (e, 'package_kernel', dict(side_effect=package)),
@@ -319,7 +325,7 @@ class DeviceTests(unittest.TestCase):
                         else:
                             d.worker(args)
                             self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified',
-                                                      'wakeup', 'wakeup_verified', 'compile', 'verified', 'rpm24_composed_verified', 'wakeup_verified'])
+                                                      'wakeup', 'wakeup_verified', 'khush', 'khush_verified', 'compile', 'verified', 'rpm24_composed_verified', 'wakeup_verified', 'khush_verified'])
                             row = json.loads((args.public / 'RESULT.json').read_text())
                             self.assertEqual(row['device_fixes'], f.expected('5.4.274'))
                             self.assertEqual(row['rpm_fixes'], rpm.expected('5.4.274'))
@@ -351,6 +357,7 @@ class DeviceTests(unittest.TestCase):
                              {'device_fixes': proof,
                               'rpm_fixes': rpm.expected('5.4.274'),
                               'wakeup_fixes': wakeup.expected('5.4.274'),
+                              'khush_fixes': khush.expected('5.4.274'),
                               'wakeup_linked_symbols': ['wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show'],
                               'config_compat': compat.expected_proof(),
                               'config_audit': compat.reference_report()})
@@ -392,6 +399,7 @@ class DeviceTests(unittest.TestCase):
                 row['device_fixes'] = expected[label]
                 row['rpm_fixes'] = rpm_expected[label]
                 row['wakeup_fixes'] = wakeup_expected[label]
+                row['khush_fixes'] = khush.expected(label)
                 row['wakeup_linked_symbols'] = ['wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show'] if label == '5.4.274' else []
                 if label == '5.4.274':
                     row['config_compat'] = compat.expected_proof()
