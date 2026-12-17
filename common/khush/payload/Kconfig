@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+config KHUSH
+	bool "KHush Kernel Binder IPC and VFS Package Filter"
+	depends on ANDROID_BINDER_IPC && ARM64
+	default n
+	help
+	  Enables in-kernel Binder IPC and VFS package filtering controlled by
+	  userspace khush-ctl policy (empty by default).
+
+config KHUSH_DEBUG
+	bool "KHush in-memory diagnostic trace ring"
+	depends on KHUSH
+	default n
+	help
+	  Enables the 16 KB in-memory trace ring buffer for bug reports.
+	  Leave disabled for daily release builds.

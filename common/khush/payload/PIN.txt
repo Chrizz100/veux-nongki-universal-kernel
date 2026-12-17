@@ -1,0 +1,3 @@
+KHush-Quelle, gepinnt.
+repo: https://github.com/RabehX/KHush.git
+rev:  97992b4531c72f32808532e8b0ee060c97b5525c
