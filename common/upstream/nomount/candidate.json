@@ -1,8 +1,8 @@
 {
-  "ahead": 0,
+  "ahead": 89,
   "base": "6849f00a342b80338fb4398765f75f014dbcd557",
-  "changed": false,
-  "commit": "6849f00a342b80338fb4398765f75f014dbcd557",
+  "changed": true,
+  "commit": "950d2ca6193d26fcd460e39397c31758e04d06ae",
   "compatibility_errors": [],
   "component_gate": true,
   "current_commit": "6849f00a342b80338fb4398765f75f014dbcd557",
@@ -10,12 +10,14 @@
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,
   "ref": "refs/heads/master",
-  "review_reasons": [],
-  "review_required": false,
+  "review_reasons": [
+    "NoMount declared version changed: 23 -> 24"
+  ],
+  "review_required": true,
   "reviewed_interface": true,
   "snapshot_complete": true,
   "snapshot_missing": [],
   "url": "https://github.com/maxsteeel/nomount.git",
-  "version": "23",
+  "version": "24",
   "version_kind": "base-version-dynamic-commit-count"
 }

@@ -2,7 +2,7 @@
   "ahead": 1,
   "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
   "build_verified": false,
-  "changed": true,
+  "changed": false,
   "commit": "963810b7a14406599ced98b8d64107921b01a951",
   "compatibility_errors": [],
   "component": "resukisu",
@@ -12,7 +12,7 @@
     "uapi",
     "LICENSE"
   ],
-  "current_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+  "current_commit": "963810b7a14406599ced98b8d64107921b01a951",
   "device_pass_inferred": false,
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,

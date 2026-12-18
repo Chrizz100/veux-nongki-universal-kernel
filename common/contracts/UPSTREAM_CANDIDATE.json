@@ -1,13 +1,13 @@
 {
-  "build_ready": true,
+  "build_ready": false,
   "compile_performed": false,
   "component_gate": true,
   "components": {
     "nomount": {
-      "ahead": 0,
+      "ahead": 89,
       "base": "6849f00a342b80338fb4398765f75f014dbcd557",
-      "changed": false,
-      "commit": "6849f00a342b80338fb4398765f75f014dbcd557",
+      "changed": true,
+      "commit": "950d2ca6193d26fcd460e39397c31758e04d06ae",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "6849f00a342b80338fb4398765f75f014dbcd557",
@@ -15,23 +15,25 @@
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
       "ref": "refs/heads/master",
-      "review_reasons": [],
-      "review_required": false,
+      "review_reasons": [
+        "NoMount declared version changed: 23 -> 24"
+      ],
+      "review_required": true,
       "reviewed_interface": true,
       "snapshot_complete": true,
       "snapshot_missing": [],
       "url": "https://github.com/maxsteeel/nomount.git",
-      "version": "23",
+      "version": "24",
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
       "ahead": 1,
       "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "changed": true,
+      "changed": false,
       "commit": "963810b7a14406599ced98b8d64107921b01a951",
       "compatibility_errors": [],
       "component_gate": true,
-      "current_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+      "current_commit": "963810b7a14406599ced98b8d64107921b01a951",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
       "local_version": 4609,
@@ -48,12 +50,12 @@
     },
     "susfs": {
       "ahead": 1,
-      "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+      "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
       "changed": false,
-      "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
       "compatibility_errors": [],
       "component_gate": true,
-      "current_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "current_commit": "8a27905a91c279c853b843da93a29bc068829ade",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
       "ref": "refs/heads/gki-android13-5.10",
@@ -66,7 +68,7 @@
       "version": "2.4.0"
     }
   },
-  "current_build_run": "49121805217",
+  "current_build_run": "50149600915",
   "current_targets": {
     "nomount": {
       "ahead": 0,
@@ -81,23 +83,25 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 0,
+      "ahead": 1,
       "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+      "commit": "963810b7a14406599ced98b8d64107921b01a951",
       "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "kernel_paths_changed": [],
-      "local_version": 4608,
+      "kernel_paths_changed": [
+        "kernel/hook/arm32/patch_memory.c"
+      ],
+      "local_version": 4609,
       "ref": "refs/heads/main",
       "tag": "v4.2.0-rc3",
       "uapi": 6,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35308"
+      "version": "35309"
     },
     "susfs": {
       "ahead": 1,
-      "base": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
-      "commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-      "integrated_commit": "787b6b6cd2da0d221c6eafa0a0b618900307bbf0",
+      "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+      "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
@@ -151,12 +155,14 @@
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "8aff4efff28921757d40f3890d188b009110e8d8",
-  "review_reasons": [],
-  "review_required": false,
+  "repository_sha": "7437c8123dfe8b0e4aee3634ead56a14a782b007",
+  "review_reasons": [
+    "nomount: NoMount declared version changed: 23 -> 24"
+  ],
+  "review_required": true,
   "schema": 1,
   "snapshot_complete": true,
   "static_boot_performed": false,
-  "status": "build-preflight-pass",
+  "status": "review-required",
   "updates_found": true
 }
