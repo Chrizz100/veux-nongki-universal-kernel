@@ -1,0 +1,69 @@
+name: KHush Auto-Tracker – Pin folgt RabehX/KHush nur bei gruener Verifikation
+
+'on':
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: khush-auto-tracker
+  cancel-in-progress: false
+
+jobs:
+  track:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Build-Abhängigkeiten und venv
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+          python3 -m venv "$RUNNER_TEMP/veux-python"
+          "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+      - name: Auf neuen KHush-Commit pruefen
+        id: check
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/veux-python/bin/python" common/scripts/khush_track.py check
+      - name: Neue KHush-Quelle einsetzen + Pin bumpen
+        if: steps.check.outputs.new == 'yes' && success()
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/veux-python/bin/python" common/scripts/khush_track.py apply
+      - name: Verifikation – Contracts + Build 5.4.274 mit neuem KHush
+        if: steps.check.outputs.new == 'yes' && success()
+        run: |
+          set -euo pipefail
+          for t in update_engine release device_fixes source_transport auto_follow bakasu_host_hooks susfs_port; do
+            "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_$t.py
+          done
+          "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+          "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker \
+            --kernel 5.4.274 --bundle "$RUNNER_TEMP/veux-targets" \
+            --work "$RUNNER_TEMP/veux-builds/5.4.274" --public "$RUNNER_TEMP/veux-public/5.4.274" \
+            --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+          cfg="$RUNNER_TEMP/veux-builds/diagnostics/5.4.274/build/.config"
+          grep -q '^CONFIG_KHUSH=y$' "$cfg" || { echo "CONFIG_KHUSH fehlt nach Bump"; exit 1; }
+          echo "Verifikation gruen fuer KHush ${{ steps.check.outputs.rev }}"
+      - name: Bei Gruen – Pin-Bump nach main committen
+        if: steps.check.outputs.new == 'yes' && success()
+        run: |
+          set -euo pipefail
+          git config user.name "khush-auto-tracker"
+          git config user.email "chrizz100@users.noreply.github.com"
+          git add common/khush/payload common/scripts/veux_khush.py
+          git commit -m "KHush-Auto-Tracker: Pin ${{ steps.check.outputs.cur }} -> ${{ steps.check.outputs.rev }} (verifiziert gruen auf 5.4.274)"
+          git push origin HEAD:main
+          { echo "### KHush gebumpt"; echo "Pin \`${{ steps.check.outputs.cur }}\` -> \`${{ steps.check.outputs.rev }}\`, verifiziert gruen auf 5.4.274."; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Kein Update noetig
+        if: steps.check.outputs.new != 'yes' && success()
+        run: echo "KHush aktuell (${{ steps.check.outputs.rev }}) - kein Bump noetig." >> "$GITHUB_STEP_SUMMARY"
