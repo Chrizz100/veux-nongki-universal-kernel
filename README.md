@@ -1,6 +1,17 @@
-# VEUX ReSukiSU + SUSFS Kernel Builds
+# VEUX BakaSU + SUSFS Kernel Builds
 
-Custom 5.4 kernel builds for **Xiaomi / POCO `veux` (SM6375)** with **ReSukiSU**, **SUSFS** and **AnyKernel3** packaging.
+Custom 5.4 kernel builds for **Xiaomi / POCO `veux` (SM6375)** with **BakaSU**, **SUSFS**, **KHush** and **AnyKernel3** packaging.
+
+## Features
+
+Each build integrates:
+
+* **BakaSU** — KernelSU-based root (driver `35309` / UAPI `6`), built in.
+* **SUSFS `2.4.0`** — backported to the 5.4 base.
+* **NoMount** (`maxsteeel/nomount`).
+* **KHush** — in-tree, kernel-level app- and folder-hiding hooked into binder and the VFS layer, built into all six lineages (pinned at RabehX/KHush `97992b45`, `CONFIG_KHUSH=y`).
+
+**fgetpriority variant (opt-in):** a *with* / *without* `getpriority`-hiding choice. Because fgetpriority is now detectable by some scanners, it is offered as a separate variant produced by the CASS build workflow (`VEUX_R13_CASS_UPDATE_BUILD.yml`) — not by the six-lineage builds listed below.
 
 ## Supported platform
 
@@ -10,15 +21,16 @@ The currently validated target platform is:
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
-* **ReSukiSU:** **35309** / `963810b7`
+* **BakaSU:** **35309** / `963810b7`
 * **UAPI:** **6**
 * **SUSFS:** **2.4.0**
 * **NoMount:** **23**
 <!-- /veux:auto -->
+* **KHush:** built-in (in-tree, all six lineages)
 * **Module-load-filter:** excluded
 
-> \\\*\\\*Important:\\\*\\\* These kernels are validated for the Android 13 stock-vendor environment used by this project.
-> Android 11, Android 12 and Android 14 are currently \\\*\\\*untested and unsupported\\\*\\\* unless a build is explicitly validated for that platform.
+> **Important:** These kernels are validated for the Android 13 stock-vendor environment used by this project.
+> Android 11, Android 12 and Android 14 are currently **untested and unsupported** unless a build is explicitly validated for that platform.
 
 ## Stock kernel vs. stock-vendor compatibility
 
@@ -34,7 +46,7 @@ Kernel version alone is therefore not a compatibility guarantee.
 ## Available builds
 
 <!-- veux:auto table -->
-|Kernel|ReSukiSU|UAPI|SUSFS|NoMount|Target|Validation|
+|Kernel|BakaSU|UAPI|SUSFS|NoMount|Target|Validation|
 |-|-|-:|-:|-:|-|-|
 |**5.4.274**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
 |**5.4.292**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
@@ -46,27 +58,7 @@ Kernel version alone is therefore not a compatibility guarantee.
 
 ## Validation status
 
-### 5.4.274 
-
-This build has been tested on real VEUX hardware and passed:
-
-* Build
-* Packaging
-* Static boot-image validation
-* Flash
-* Device boot
-* ReSukiSU Built-in
-* Kernel driver version 35157 / UAPI 4
-* Root runtime
-* SUSFS 2.3.0 runtime
-* Session-keyring runtime
-* SELinux enforcing
-
-This is currently the **real-device validated reference build**.
-
-### 5.4.292 / 5.4.293 / 5.4.300 / 5.4.301 / 5.4.302
-
-These builds passed:
+All six current builds — **BakaSU 35309 / UAPI 6 / SUSFS 2.4.0 / NoMount 23**, with **KHush** built in — passed:
 
 * Build
 * Packaging
@@ -74,29 +66,31 @@ These builds passed:
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->
-* ReSukiSU 35309 integration checks
+* BakaSU 35309 integration checks
 * UAPI 6 checks
 * SUSFS 2.4.0 integration checks
 <!-- /veux:auto -->
 
-**Real-device validation is still pending for these kernel versions.**
+All six are therefore **STATIC BOOT PASS**. **Real-device validation is still pending for every current build.**
 
-A **STATIC BOOT PASS** is not the same as a **DEVICE PASS**.
+A **STATIC BOOT PASS** is not the same as a **DEVICE PASS**. Static validation verifies the generated boot image structure and the known VEUX Android 13 boot layout. A DEVICE PASS requires the kernel to be flashed and successfully booted on real VEUX hardware.
 
-Static validation verifies the generated boot image structure and the known VEUX Android 13 boot layout. A DEVICE PASS requires the kernel to be flashed and successfully booted on real VEUX hardware.
+### Historical device validation
+
+An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before KHush — was flashed and booted on real VEUX hardware and is recorded in `DEVICE_VALIDATED.json`. It predates the current component set, so it does **not** carry over as a device validation of the current builds.
 
 ## Installation
 
 1. Make sure the device is **VEUX (SM6375)**.
 2. Make sure the installed ROM/vendor environment is the supported **Android 13 stock ROM / stock vendor base**.
 3. Keep a known-good boot image or recovery / rollback method available.
-4. Download the matching **AnyKernel3 ZIP** or `boot.img` from the release.
+4. Download the matching **AnyKernel3 ZIP** or `boot.img`. The current builds are produced as artifacts by the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set (BakaSU 35157 / SUSFS 2.3.0, pre-KHush).
 5. Flash only the file matching the intended installation method.
 6. Reboot and verify:
 
    * kernel version
-   * ReSukiSU status
-   * ReSukiSU driver version / UAPI
+   * BakaSU status
+   * BakaSU driver version / UAPI
    * SUSFS version
    * root functionality
 
@@ -115,4 +109,3 @@ Static validation verifies the generated boot image structure and the known VEUX
 Flashing a custom kernel modifies the device boot environment. Keep a working recovery / rollback method available before installing.
 
 Use these builds only on the intended VEUX / SM6375 target and only with a compatible Android 13 vendor environment unless another platform has been explicitly validated.
-

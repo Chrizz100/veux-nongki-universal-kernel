@@ -77,7 +77,7 @@ class ReadmeLabelTests(unittest.TestCase):
         self.assertTrue(out.startswith("intro\n") and out.endswith("end\n"))
         self.assertIn("\nmiddle\n", out)
         self.assertIn("\nmid2\n", out)
-        self.assertIn("* **ReSukiSU:** **35203** / `8770c7e3`", out)
+        self.assertIn("* **BakaSU:** **35203** / `8770c7e3`", out)
         self.assertIn("* UAPI 5 checks", out)
         self.assertNotIn("old", out)
 

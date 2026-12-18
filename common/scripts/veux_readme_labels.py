@@ -5,7 +5,7 @@ Only the three regions between `<!-- veux:auto NAME -->` and `<!-- /veux:auto --
 in the README is the author's own text. The labels come from common/contracts/CURRENT_BUILD.json.
 
 A kernel is labelled DEVICE PASS only when DEVICE_VALIDATED.json (kept by hand after a real flash and boot)
-lists exactly the ReSukiSU, UAPI and SUSFS versions of the current build for it. Every other built kernel is
+lists exactly the BakaSU, UAPI and SUSFS versions of the current build for it. Every other built kernel is
 STATIC BOOT PASS: a new build is not a device-tested build, whatever its predecessor was.
 """
 import argparse
@@ -41,7 +41,7 @@ def resukisu_text(c):
 
 def platform(current):
     c = components(current)
-    return (f"* **ReSukiSU:** **{c['resukisu']['version']}** / `{c['resukisu']['commit'][:8]}`\n"
+    return (f"* **BakaSU:** **{c['resukisu']['version']}** / `{c['resukisu']['commit'][:8]}`\n"
             f"* **UAPI:** **{c['resukisu']['uapi']}**\n"
             f"* **SUSFS:** **{c['susfs']['version']}**\n"
             f"* **NoMount:** **{c['nomount']['version']}**\n")
@@ -49,7 +49,7 @@ def platform(current):
 
 def table(current, validated):
     c = components(current)
-    rows = ["|Kernel|ReSukiSU|UAPI|SUSFS|NoMount|Target|Validation|", "|-|-|-:|-:|-:|-|-|"]
+    rows = ["|Kernel|BakaSU|UAPI|SUSFS|NoMount|Target|Validation|", "|-|-|-:|-:|-:|-|-|"]
     for kernel in sorted(current["lineages"], key=lambda k: [int(p) for p in k.split(".")]):
         rows.append(f"|**{kernel}**|{resukisu_text(c)}|{c['resukisu']['uapi']}|{c['susfs']['version']}|"
                     f"{c['nomount']['version']}|A13 stock vendor|**{label(kernel, current, validated)}**|")
@@ -58,7 +58,7 @@ def table(current, validated):
 
 def checks(current):
     c = components(current)
-    return (f"* ReSukiSU {c['resukisu']['version']} integration checks\n"
+    return (f"* BakaSU {c['resukisu']['version']} integration checks\n"
             f"* UAPI {c['resukisu']['uapi']} checks\n"
             f"* SUSFS {c['susfs']['version']} integration checks\n")
 
