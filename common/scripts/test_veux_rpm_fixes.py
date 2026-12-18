@@ -15,6 +15,7 @@ import veux_device_fixes as fixes
 import veux_config_compat as compat
 import veux_release_device as device
 import veux_release as release
+import veux_khush as khush
 import veux_update_engine as e
 
 
@@ -126,6 +127,7 @@ class RPMTests(unittest.TestCase):
             for proof in (None, [], forged, expected):
                 row = {'device_fixes': fixes.expected('5.4.274'),
                        'wakeup_fixes': wakeup.expected('5.4.274'),
+                       'khush_fixes': khush.expected('5.4.274'),
                        'wakeup_linked_symbols': ['wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show'],
                        'config_compat': compat.expected_proof(),
                        'config_audit': compat.reference_report()}

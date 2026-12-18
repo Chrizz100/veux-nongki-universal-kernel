@@ -16,6 +16,7 @@ import veux_release_device as device
 import veux_release as release
 import veux_device_fixes as fixes
 import veux_rpm_fixes as rpm
+import veux_khush as khush
 import veux_config_compat as compat
 
 SOURCE = None
@@ -172,7 +173,8 @@ class WakeupTests(unittest.TestCase):
             args=argparse.Namespace(bundle=root/'bundle',artifacts=root/'artifacts')
             row=dict(device_fixes=fixes.expected(w.KERNEL),rpm_fixes=rpm.expected(w.KERNEL),
                      config_compat=compat.expected_proof(),config_audit=compat.reference_report(),
-                     wakeup_fixes=w.expected(w.KERNEL),wakeup_linked_symbols=SYMBOLS)
+                     wakeup_fixes=w.expected(w.KERNEL),wakeup_linked_symbols=SYMBOLS,
+                     khush_fixes=khush.expected(w.KERNEL))
             for mode in ('good','missing','forged','unlinked'):
                 candidate=copy.deepcopy(row)
                 if mode=='missing':candidate.pop('wakeup_fixes')
