@@ -1,0 +1,7 @@
+fgetpriority (getpriority hiding) – gepinnte Quelle für den in-tree Built-in.
+Upstream: https://github.com/aerath-stuff/fgetpriority.git
+Pinned commit: 9bd9b68658192765517405c2fbad88b68b95eec4 (rev-list count 81)
+Verwendung: Fix-Modul common/scripts/veux_fgetpriority.py kopiert payload/ nach
+drivers/fgetpriority/ und hängt es in drivers/Kconfig + drivers/Makefile ein
+(CONFIG_FGETPRIORITY=y), analog zu common/khush/payload + veux_khush.py.
+Kein Netzwerk zur Bauzeit.
