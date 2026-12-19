@@ -93,7 +93,7 @@ def worker(args):
         wakeup.verify_source(src, label, wakeup_proof)
         khush_proof = khush.apply(src, label, work)
         khush.verify_source(src, label, khush_proof)
-        netfeat_proof = netfeat.apply(src, label, work)
+        netfeat_proof = netfeat.apply(src, label, work, state)
         netfeat.verify_source(src, label, netfeat_proof)
         image, result = compat.compile_kernel(label, state, targets, work, args.jobs)
         fixes.verify_source(src, label, proof)
