@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU (Version aus BAKASU_REV abgeleitet), SUSFS 2.4.0, NoMount 2.3.1
+name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU (Version aus BAKASU_REV abgeleitet), SUSFS 2.4.0, NoMount 2.4.0
 
 'on':
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
       BAKASU_REV: 3048ad8f707e6b72bb9f49da910a1a8e703f085a
       FGETPRIORITY_REV: 9bd9b68658192765517405c2fbad88b68b95eec4
-      NOMOUNT_REV: 87b05967532a039f5d3bea660eadcabed43d3e71
+      NOMOUNT_REV: 950d2ca6193d26fcd460e39397c31758e04d06ae
       R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
       R13_MAIN_SHA256: 15770d93410c01ed9ad149ffc82b93d54a3ea73e6c53a274bd767b249cc975c1
       REF_BOOT_NAME: VEUX-5.4.274-ReSukiSU-35157-UAPI4-SUSFS-2.3.0.BOOT.img
@@ -130,8 +130,8 @@ jobs:
           echo "BakaSU abgeleitet: Version Code $bakasu_vcode, Marker $bakasu_marker (Commit $BAKASU_REV)"
           fetch_source "$WORK/nomount" https://github.com/maxsteeel/nomount.git "$NOMOUNT_REV"
           test "$(realpath "$SRC/drivers/kernelsu")" = "$SRC/KernelSU/kernel"
-          test "$(git -C "$WORK/nomount" rev-list --count HEAD)" = 796
-          grep -Fx 'version=v2.3.1' "$WORK/nomount/module/module.prop"
+          test "$(git -C "$WORK/nomount" rev-list --count HEAD)" = 875
+          grep -Fx 'version=v2.4.0' "$WORK/nomount/module/module.prop"
           mv "$SRC/fs/nomount" "$WORK/nomount-r13"
           ln -s "$WORK/nomount/kernel/src" "$SRC/fs/nomount"
           test -f "$SRC/fs/nomount/nomount.c"
@@ -791,7 +791,7 @@ jobs:
           log = build.read_text().splitlines()
           if raw[56:60] != b"ARMd":
               raise SystemExit("ARM64-Image-Kennung fehlt")
-          for marker in (os.environ["BAKASU_MARKER"].encode(), b"23 (796)", b"v2.4.0"):
+          for marker in (os.environ["BAKASU_MARKER"].encode(), b"24 (875)", b"v2.4.0"):
               if marker + b"\0" not in raw:
                   raise SystemExit(f"Kennung fehlt im gelinkten Image: {marker.decode()}")
               print(f"Kernel-Image enthält {marker.decode()}")
@@ -801,9 +801,9 @@ jobs:
           if "-- BakaSU/compat: ksu_handle_post_execve hook not found" not in log:
               raise SystemExit("BakaSU nutzt nicht den LSM-Ersatzweg für post_execve")
           print("BakaSU nutzt bprm_committed_creds statt ksu_handle_post_execve.")
-          if b"nomount.version=23 (796)" not in metadata:
-              raise SystemExit("NoMount 23 (796) fehlt in den Modulmetadaten")
-          print(f"Kbuild meldet BakaSU {vcode} und NoMount 23 (796).")
+          if b"nomount.version=24 (875)" not in metadata:
+              raise SystemExit("NoMount 24 (875) fehlt in den Modulmetadaten")
+          print(f"Kbuild meldet BakaSU {vcode} und NoMount 24 (875).")
           PY
           echo "SUS_PATH im gelinkten Image aktiv (CONFIG_KSU_SUSFS_SUS_PATH=y)" | tee -a "$LOGS/versionen.txt"
           cp "$image" "$dtb" "$OUT/System.map" "$OUT/Module.symvers" "$OUT/modules.builtin.modinfo" "$ART/"
@@ -875,7 +875,7 @@ jobs:
           release=$(cat "$OUT/include/config/kernel.release")
           python3 -I - "$BOOT/ausgabe/boot.img" "$BOOT/eingabe/Image" "$BOOT/eingabe/referenz-boot.img" \
             "$STOCK_RAMDISK_SHA256" "Linux version $release " \
-            "$BAKASU_MARKER" "v2.4.0" "23 (796)" <<'PY'
+            "$BAKASU_MARKER" "v2.4.0" "24 (875)" <<'PY'
           """Unabhängige Prüfung eines VEUX boot-v3 Images (128 MiB, AVB ohne Signatur).
 
           Aufruf: boot_pruefen.py <boot.img> <Image> <referenz-boot.img> <stock-ramdisk-sha256> [Kennung ...]
@@ -1016,7 +1016,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_5.4.274_BakaSU${BAKASU_VCODE}_SUSFS240_NoMount231_KHush_${{ matrix.variant }}_AK3.zip
+          zip_name=VEUX_R13_5.4.274_BakaSU${BAKASU_VCODE}_SUSFS240_NoMount240_KHush_${{ matrix.variant }}_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -1074,7 +1074,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 5.4.274 BakaSU @@BAKASU_VCODE@@ SUSFS 2.4.0 NoMount 2.3.1 KHush-intree-${{ matrix.variant }} R9b | BOOT ONLY
+          kernel.string=VEUX R13 5.4.274 BakaSU @@BAKASU_VCODE@@ SUSFS 2.4.0 NoMount 2.4.0 KHush-intree-${{ matrix.variant }} R9b | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -1194,7 +1194,7 @@ jobs:
           cp "$LOGS/boot-pruefung.log" "$BOOT/ausgabe/BOOT_PRUEFUNG.txt"
           (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
           cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
-          VEUX R13 CASS 5.4.274 - BakaSU @@VCODE@@, SUSFS 2.4.0, NoMount 2.3.1
+          VEUX R13 CASS 5.4.274 - BakaSU @@VCODE@@, SUSFS 2.4.0, NoMount 2.4.0
 
           boot.img: Release-Boot v1.0.0-beta1 (Stock-Ramdisk) mit neuem Kernel,
           AVB-Hash neu berechnet. Zum Testen zuerst: fastboot boot boot.img
