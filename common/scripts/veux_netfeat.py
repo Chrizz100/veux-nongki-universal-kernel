@@ -21,7 +21,7 @@ from pathlib import Path
 
 import veux_update_engine as e
 
-REV = "netfeat-r2"
+REV = "netfeat-r3"
 KERNELS = {"5.4.274", "5.4.292", "5.4.293", "5.4.300", "5.4.301", "5.4.302"}
 
 # In die gecapturte .config erzwungene Optionen (Reihenfolge egal; olddefconfig
@@ -36,6 +36,11 @@ FORCE = (
     ("DEFAULT_TCP_CONG", '"bbr"'),
     ("NETFILTER_XT_TARGET_HL", "y"),
 )
+
+# TCP_CONG_ADVANCED=y legt das erweiterte Cong-Menue frei; BIC/WESTWOOD/HTCP
+# haben dort 'default m' und wuerden sonst als NEUE Module erscheinen, die AK3
+# nicht ausliefert. Deshalb explizit abschalten (CUBIC/BBR bleiben built-in).
+DISABLE = ("TCP_CONG_BIC", "TCP_CONG_WESTWOOD", "TCP_CONG_HTCP")
 
 # Nach olddefconfig in der erzeugten .config erwartbar.
 REQUIRED = (
@@ -59,6 +64,13 @@ def _force(text, key, value):
     return "\n".join(keep) + "\n"
 
 
+def _disable(text, key):
+    keep = [l for l in text.splitlines()
+            if not (l.startswith(f"CONFIG_{key}=") or l == f"# CONFIG_{key} is not set")]
+    keep.append(f"# CONFIG_{key} is not set")
+    return "\n".join(keep) + "\n"
+
+
 def _captured_config(src, state):
     values = dict(v.split("=", 1) for v in state["variables"])
     e.require("O" in values, "captured compile has no explicit output directory")
@@ -76,6 +88,8 @@ def apply(src, label, work, state):
     text = "\n".join(l for l in text.splitlines() if not _CHOICE_DROP.match(l)) + "\n"
     for key, value in FORCE:
         text = _force(text, key, value)
+    for key in DISABLE:
+        text = _disable(text, key)
     cfg.write_text(text, encoding="utf-8")
     cur = cfg.read_text(encoding="utf-8")
     for key, value in FORCE:
