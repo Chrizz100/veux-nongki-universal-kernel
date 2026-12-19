@@ -21,6 +21,7 @@ import veux_rpm_fixes as rpm
 import veux_rpm24 as rpm24
 import veux_wakeup_fixes as wakeup
 import veux_khush as khush
+import veux_netfeat as netfeat
 import veux_rmnet as rmnet
 import veux_perf_compat as perf
 
@@ -92,6 +93,8 @@ def worker(args):
         wakeup.verify_source(src, label, wakeup_proof)
         khush_proof = khush.apply(src, label, work)
         khush.verify_source(src, label, khush_proof)
+        netfeat_proof = netfeat.apply(src, label, work, state)
+        netfeat.verify_source(src, label, netfeat_proof)
         image, result = compat.compile_kernel(label, state, targets, work, args.jobs)
         fixes.verify_source(src, label, proof)
         rpm24.verify_composed_source(src, label, rpm_proof, rpm24_proof)
@@ -103,6 +106,7 @@ def worker(args):
         result['khush_fixes'] = khush_proof
         khush.verify_source(src, label, khush_proof)
         result['wakeup_linked_symbols'] = wakeup.verify_build(label, work)
+        netfeat.verify_build(label, work)
         if rmnet.requested(targets, label):
             rmnet.build_modules(state, work, image, result, args.jobs)
         e.package_kernel(image, targets, result, work, public)

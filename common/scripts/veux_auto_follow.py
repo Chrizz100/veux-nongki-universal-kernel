@@ -182,8 +182,17 @@ def resolve(work):
             if new_uapi != old["uapi"]:
                 notes.append(f"UAPI {old['uapi']} -> {new_uapi}: headers are a pure extension and the event "
                              f"handler passed its host test; the root manager app must speak UAPI {new_uapi}")
+            # git describe kann "No names found" werfen, wenn vom target kein Tag
+            # erreichbar ist (Upstream hat Tags entfernt/verschoben). Das Tag ist nur
+            # ein menschenlesbares Label; die build-relevante Version kommt aus dem
+            # Commit-Count. Daher Fallback statt den ganzen Build ueber ein kosmetisches
+            # Feld zu blocken (UAPI-/Interface-/susfs-Pruefungen bleiben unveraendert).
+            try:
+                tag = git(donor, "describe", "--tags", "--abbrev=0", target)
+            except Blocked:
+                tag = old.get("tag") or target[:12]
             entry.update(version=str(30700 + count), local_version=count,
-                         tag=git(donor, "describe", "--tags", "--abbrev=0", target), uapi=new_uapi)
+                         tag=tag, uapi=new_uapi)
             compat = donor / "kernel/tools/susfs_compat.mk"
             if ("include $(KSU_SRC)/tools/susfs_compat.mk" in kbuild
                     and compat.is_file()

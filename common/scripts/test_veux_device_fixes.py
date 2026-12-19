@@ -18,6 +18,7 @@ import veux_rpm_fixes as rpm
 import veux_rpm24 as rpm24
 import veux_wakeup_fixes as wakeup
 import veux_khush as khush
+import veux_netfeat as netfeat
 import veux_release as r
 import veux_update_engine as e
 import test_veux_release as release_tests
@@ -279,8 +280,11 @@ class DeviceTests(unittest.TestCase):
                     def apply_khush(*unused):
                         events.append('khush')
                         return khush.expected('5.4.274')
+                    def apply_netfeat(*unused):
+                        events.append('netfeat')
+                        return netfeat.expected('5.4.274')
                     def compile(label, state, targets, work, jobs):
-                        self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified', 'wakeup', 'wakeup_verified', 'khush', 'khush_verified'])
+                        self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified', 'wakeup', 'wakeup_verified', 'khush', 'khush_verified', 'netfeat', 'netfeat_verified'])
                         events.append('compile')
                         image = work / 'Image'
                         image.write_bytes(b'kernel')
@@ -312,6 +316,9 @@ class DeviceTests(unittest.TestCase):
                             (wakeup, 'verify_source', dict(side_effect=lambda *a: events.append('wakeup_verified'))),
                             (khush, 'apply', dict(side_effect=apply_khush)),
                             (khush, 'verify_source', dict(side_effect=lambda *a: events.append('khush_verified'))),
+                            (netfeat, 'apply', dict(side_effect=apply_netfeat)),
+                            (netfeat, 'verify_source', dict(side_effect=lambda *a: events.append('netfeat_verified'))),
+                            (netfeat, 'verify_build', dict(return_value=list(netfeat.REQUIRED))),
                             (wakeup, 'verify_build', dict(return_value=['wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show'])),
                             (compat, 'compile_kernel', dict(side_effect=compile)),
                             (e, 'package_kernel', dict(side_effect=package)),
@@ -325,7 +332,7 @@ class DeviceTests(unittest.TestCase):
                         else:
                             d.worker(args)
                             self.assertEqual(events, ['fixes', 'verified', 'rpm', 'rpm_verified', 'rpm24', 'rpm24_verified',
-                                                      'wakeup', 'wakeup_verified', 'khush', 'khush_verified', 'compile', 'verified', 'rpm24_composed_verified', 'wakeup_verified', 'khush_verified'])
+                                                      'wakeup', 'wakeup_verified', 'khush', 'khush_verified', 'netfeat', 'netfeat_verified', 'compile', 'verified', 'rpm24_composed_verified', 'wakeup_verified', 'khush_verified'])
                             row = json.loads((args.public / 'RESULT.json').read_text())
                             self.assertEqual(row['device_fixes'], f.expected('5.4.274'))
                             self.assertEqual(row['rpm_fixes'], rpm.expected('5.4.274'))
