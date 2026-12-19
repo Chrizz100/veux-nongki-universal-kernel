@@ -1,7 +1,11 @@
-name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU 35307, SUSFS 2.4.0, NoMount 2.3.1
+name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU (Version aus BAKASU_REV abgeleitet), SUSFS 2.4.0, NoMount 2.4.0
 
 'on':
   workflow_dispatch:
+  schedule:
+  # Sunday 04:19 UTC - after the V4 updater (01:23 UTC + ~2-3h) has resolved and
+  # promoted the latest upstreams to CURRENT_BUILD.json, which this build follows.
+  - cron: '19 4 * * 0'
   push:
     branches: [main]
     paths:
@@ -24,9 +28,9 @@ jobs:
         shell: bash
     env:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
-      BAKASU_REV: dca70aefe5dc9e3abc09f2998ac643ffc83fd60f
+      BAKASU_REV: 3048ad8f707e6b72bb9f49da910a1a8e703f085a
       FGETPRIORITY_REV: 9bd9b68658192765517405c2fbad88b68b95eec4
-      NOMOUNT_REV: 87b05967532a039f5d3bea660eadcabed43d3e71
+      NOMOUNT_REV: 950d2ca6193d26fcd460e39397c31758e04d06ae
       R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
       R13_MAIN_SHA256: 15770d93410c01ed9ad149ffc82b93d54a3ea73e6c53a274bd767b249cc975c1
       REF_BOOT_NAME: VEUX-5.4.274-ReSukiSU-35157-UAPI4-SUSFS-2.3.0.BOOT.img
@@ -105,15 +109,50 @@ jobs:
             test "$(git -C "$destination" rev-parse HEAD)" = "$commit"
             echo "$(git -C "$destination" rev-parse HEAD) $upstream"
           }
+          # Follow the updater's last promoted upstreams (BakaSU + NoMount) from
+          # CURRENT_BUILD.json, so the weekly build tracks whatever the V4 updater
+          # validated and promoted. Falls back to the env pins if a key is missing.
+          CB="common/contracts/CURRENT_BUILD.json"
+          if [ -f "$CB" ]; then
+            BAKASU_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['resukisu']['commit'])")"
+            NOMOUNT_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['nomount']['commit'])")"
+            echo "Folge promoteten Upstreams: BakaSU=$BAKASU_REV, NoMount=$NOMOUNT_REV"
+          fi
           fetch_source "$SRC/KernelSU" https://github.com/Baka-SU/BakaSU.git "$BAKASU_REV"
           # Upstream deleted tag v4.2.0-rc3; restore it locally at its known commit so
           # the genuine KSU version name (Kbuild describe) is reproduced in the image.
-          git -C "$SRC/KernelSU" tag -f v4.2.0-rc3 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
+          BAKASU_TAG_COMMIT=239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
+          git -C "$SRC/KernelSU" tag -f v4.2.0-rc3 "$BAKASU_TAG_COMMIT"
+          # BakaSU-Version NICHT fest verdrahten: direkt aus dem gepinnten Commit ableiten.
+          # Gleiche Formel wie BakaSU kernel/Kbuild (KSU_VERSION = 30000 + rev-list-count + 700)
+          # und gleicher Marker (describe-Tag + rev-parse --short=8 + @BakaSU). Ein Bump braucht
+          # danach nur noch einen neuen BAKASU_REV, keine Zahlen von Hand mehr.
+          git -C "$SRC/KernelSU" merge-base --is-ancestor "$BAKASU_TAG_COMMIT" HEAD \
+            || { echo "Tag-Commit $BAKASU_TAG_COMMIT ist kein Vorfahr von $BAKASU_REV"; exit 1; }
+          test "$(git -C "$SRC/KernelSU" describe --abbrev=0 --tags)" = v4.2.0-rc3
+          bakasu_count=$(git -C "$SRC/KernelSU" rev-list --count HEAD)
+          bakasu_short=$(git -C "$SRC/KernelSU" rev-parse --short=8 HEAD)
+          bakasu_vcode=$((30000 + bakasu_count + 700))
+          bakasu_marker="v4.2.0-rc3-${bakasu_short}@BakaSU"
+          {
+            echo "BAKASU_COUNT=$bakasu_count"
+            echo "BAKASU_SHORT=$bakasu_short"
+            echo "BAKASU_VCODE=$bakasu_vcode"
+            echo "BAKASU_MARKER=$bakasu_marker"
+          } >> "$GITHUB_ENV"
+          echo "BakaSU abgeleitet: Version Code $bakasu_vcode, Marker $bakasu_marker (Commit $BAKASU_REV)"
           fetch_source "$WORK/nomount" https://github.com/maxsteeel/nomount.git "$NOMOUNT_REV"
           test "$(realpath "$SRC/drivers/kernelsu")" = "$SRC/KernelSU/kernel"
-          test "$(git -C "$SRC/KernelSU" rev-list --count HEAD)" = 4607
-          test "$(git -C "$WORK/nomount" rev-list --count HEAD)" = 796
-          grep -Fx 'version=v2.3.1' "$WORK/nomount/module/module.prop"
+          # NoMount-Version NICHT fest verdrahten: aus dem gefolgten Commit ableiten
+          # (count via rev-list, Version aus module.prop, Marker "<BASE> (<count>)" aus
+          # kernel/src/nomount.h NOMOUNT_BASE_VERSION). Ein Bump braucht dann keinen
+          # Zahlendreh von Hand mehr - der Marker folgt automatisch dem Commit.
+          nomount_count=$(git -C "$WORK/nomount" rev-list --count HEAD)
+          nomount_ver=$(sed -n 's/^version=//p' "$WORK/nomount/module/module.prop")
+          nomount_base=$(sed -n 's/.*NOMOUNT_BASE_VERSION "\([0-9]*\)".*/\1/p' "$WORK/nomount/kernel/src/nomount.h" | head -1)
+          test -n "$nomount_ver"; test -n "$nomount_base"
+          echo "NOMOUNT_MARKER=$nomount_base ($nomount_count)" >> "$GITHUB_ENV"
+          echo "NoMount abgeleitet: $nomount_ver, Marker \"$nomount_base ($nomount_count)\" (Commit $NOMOUNT_REV)"
           mv "$SRC/fs/nomount" "$WORK/nomount-r13"
           ln -s "$WORK/nomount/kernel/src" "$SRC/fs/nomount"
           test -f "$SRC/fs/nomount/nomount.c"
@@ -485,7 +524,7 @@ jobs:
           test "$(grep -c LOOKUP_FAST_SUS_PATH_REDIRECT "$SRC/fs/namei.c")" = 0
           grep -c "is_nd_state_lookup_last_and_open_last\|ND_FLAGS_LOOKUP_LAST\|ND_STATE_OPEN_LAST" "$SRC/fs/namei.c"
 
-      - name: fs/stat.c-Hook für BakaSU 35307 einsetzen (vfs_statx_fd, Linux 5.4)
+      - name: fs/stat.c-Hook für BakaSU einsetzen (vfs_statx_fd, Linux 5.4)
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/fstat-hook.log") 2>&1
@@ -494,7 +533,7 @@ jobs:
               || { echo "BakaSU $BAKASU_REV enthält $symbol nicht"; exit 1; }
           done
           python3 -I - "$SRC" <<'PY'
-          """Setzt den von BakaSU 35307 (inline_hook_check.mk) verlangten Hook
+          """Setzt den von BakaSU (inline_hook_check.mk) verlangten Hook
           ksu_handle_vfs_fstat in fs/stat.c eines Linux-5.4-Baums ein.
 
           In 5.4 ist vfs_fstat() nur ein Inline-Wrapper in include/linux/fs.h;
@@ -562,7 +601,7 @@ jobs:
           python3 -I - "$SRC" <<'PY'
           """Entfernt den veralteten Aufruf ksu_handle_post_execve() aus fs/exec.c.
 
-          BakaSU 35307 definiert ksu_handle_post_execve nicht mehr (nur noch eine
+          BakaSU definiert ksu_handle_post_execve nicht mehr (nur noch eine
           Deklaration in feature/sucompat.h), der Link von vmlinux würde scheitern.
           Ohne den Aufruf erkennt BakaSU in tools/kernel_compat.mk das Fehlen des
           Hooks, setzt KSU_COMPAT_NO_POST_EXECVE_HOOK und ruft
@@ -599,7 +638,7 @@ jobs:
           python3 -I - "$SRC" <<'PY'
           """Macht inode_doinit_with_dentry in security/selinux/hooks.c nicht-statisch.
 
-          BakaSU 35307 (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
+          BakaSU (feature/selinux_hide/selinux_hide_auto.c) ruft die Funktion ohne
           CONFIG_KALLSYMS_ALL direkt auf. In Linux 5.4 ist sie static, der Link von vmlinux
           scheitert dann mit "undefined symbol: inode_doinit_with_dentry". Die Prüfung in
           BakaSU tools/static_export_check.mk greift nur bei Kerneln ohne selinux_state und
@@ -764,6 +803,7 @@ jobs:
           diff -u "$WORK/abi.r13" "$WORK/abi.bau" > "$LOGS/modulschnittstelle.diff"
           python3 - "$image" "$OUT/modules.builtin.modinfo" "$LOGS/treiber.log" <<'PY' | tee "$LOGS/versionen.txt"
           from pathlib import Path
+          import os
           import sys
 
           image, modinfo, build = map(Path, sys.argv[1:])
@@ -772,18 +812,19 @@ jobs:
           log = build.read_text().splitlines()
           if raw[56:60] != b"ARMd":
               raise SystemExit("ARM64-Image-Kennung fehlt")
-          for marker in (b"v4.2.0-rc3-dca70aef@BakaSU", b"23 (796)", b"v2.4.0"):
+          for marker in (os.environ["BAKASU_MARKER"].encode(), os.environ["NOMOUNT_MARKER"].encode(), b"v2.4.0"):
               if marker + b"\0" not in raw:
                   raise SystemExit(f"Kennung fehlt im gelinkten Image: {marker.decode()}")
               print(f"Kernel-Image enthält {marker.decode()}")
-          if "-- BakaSU version code: 35307" not in log:
-              raise SystemExit("BakaSU-Buildcode 35307 fehlt im Compilerprotokoll")
+          vcode = os.environ["BAKASU_VCODE"]
+          if f"-- BakaSU version code: {vcode}" not in log:
+              raise SystemExit(f"BakaSU-Buildcode {vcode} fehlt im Compilerprotokoll")
           if "-- BakaSU/compat: ksu_handle_post_execve hook not found" not in log:
               raise SystemExit("BakaSU nutzt nicht den LSM-Ersatzweg für post_execve")
           print("BakaSU nutzt bprm_committed_creds statt ksu_handle_post_execve.")
-          if b"nomount.version=23 (796)" not in metadata:
-              raise SystemExit("NoMount 23 (796) fehlt in den Modulmetadaten")
-          print("Kbuild meldet BakaSU 35307 und NoMount 23 (796).")
+          if ("nomount.version=" + os.environ["NOMOUNT_MARKER"]).encode() not in metadata:
+              raise SystemExit("NoMount " + os.environ["NOMOUNT_MARKER"] + " fehlt in den Modulmetadaten")
+          print(f"Kbuild meldet BakaSU {vcode} und NoMount {os.environ['NOMOUNT_MARKER']}.")
           PY
           echo "SUS_PATH im gelinkten Image aktiv (CONFIG_KSU_SUSFS_SUS_PATH=y)" | tee -a "$LOGS/versionen.txt"
           cp "$image" "$dtb" "$OUT/System.map" "$OUT/Module.symvers" "$OUT/modules.builtin.modinfo" "$ART/"
@@ -855,7 +896,7 @@ jobs:
           release=$(cat "$OUT/include/config/kernel.release")
           python3 -I - "$BOOT/ausgabe/boot.img" "$BOOT/eingabe/Image" "$BOOT/eingabe/referenz-boot.img" \
             "$STOCK_RAMDISK_SHA256" "Linux version $release " \
-            "v4.2.0-rc3-dca70aef@BakaSU" "v2.4.0" "23 (796)" <<'PY'
+            "$BAKASU_MARKER" "v2.4.0" "$NOMOUNT_MARKER" <<'PY'
           """Unabhängige Prüfung eines VEUX boot-v3 Images (128 MiB, AVB ohne Signatur).
 
           Aufruf: boot_pruefen.py <boot.img> <Image> <referenz-boot.img> <stock-ramdisk-sha256> [Kennung ...]
@@ -996,7 +1037,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_5.4.274_BakaSU35307_SUSFS240_NoMount231_KHush_${{ matrix.variant }}_AK3.zip
+          zip_name=VEUX_R13_5.4.274_BakaSU${BAKASU_VCODE}_SUSFS240_NoMount240_KHush_${{ matrix.variant }}_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -1008,6 +1049,7 @@ jobs:
           und schreibt nur boot_<aktiver Slot>. Keine Module, kein /data/adb.
           """
           import hashlib
+          import os
           import struct
           import sys
           import zipfile
@@ -1053,7 +1095,7 @@ jobs:
           # VEUX R13 CASS / Android 13, nur Boot-Partition. Ändert keine Module und kein /data/adb.
           # Ein erfolgreicher Build ist kein Nachweis, dass der Kernel auf dem Gerät startet.
           properties() { cat <<'VEUX_PROPERTIES'
-          kernel.string=VEUX R13 5.4.274 BakaSU 35307 SUSFS 2.4.0 NoMount 2.3.1 KHush-intree-${{ matrix.variant }} R9b | BOOT ONLY
+          kernel.string=VEUX R13 5.4.274 BakaSU @@BAKASU_VCODE@@ SUSFS 2.4.0 NoMount 2.4.0 KHush-intree-${{ matrix.variant }} R9b | BOOT ONLY
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -1142,6 +1184,7 @@ jobs:
               "@@CORE_SHA@@": SOLL["tools/ak3-core.sh"][1],
               "@@REPACK_SHA@@": SOLL["tools/r12-boot-repack.sh"][1],
               "@@MAGISK_SHA@@": SOLL["tools/r12-magiskboot"][1],
+              "@@BAKASU_VCODE@@": os.environ["BAKASU_VCODE"],
           }.items():
               script = script.replace(schluessel, wert)
           assert "@@" not in script
@@ -1172,7 +1215,7 @@ jobs:
           cp "$LOGS/boot-pruefung.log" "$BOOT/ausgabe/BOOT_PRUEFUNG.txt"
           (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
           cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
-          VEUX R13 CASS 5.4.274 - BakaSU 35307, SUSFS 2.4.0, NoMount 2.3.1
+          VEUX R13 CASS 5.4.274 - BakaSU @@VCODE@@, SUSFS 2.4.0, NoMount 2.4.0
 
           boot.img: Release-Boot v1.0.0-beta1 (Stock-Ramdisk) mit neuem Kernel,
           AVB-Hash neu berechnet. Zum Testen zuerst: fastboot boot boot.img
@@ -1186,6 +1229,7 @@ jobs:
           Eigene Sicherung des Boot-Images bereithalten.
           TXT
           sed -i 's/^          //' "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s/@@VCODE@@/$BAKASU_VCODE/" "$BOOT/ausgabe/LIESMICH.txt"
           ls -l "$BOOT/ausgabe"
 
       - name: boot.img und AK3 hochladen
