@@ -1,7 +1,7 @@
 {
   "build_ready": false,
   "compile_performed": false,
-  "component_gate": true,
+  "component_gate": false,
   "components": {
     "nomount": {
       "ahead": 89,
@@ -27,32 +27,30 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 1,
+      "ahead": 29,
       "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "changed": false,
-      "commit": "963810b7a14406599ced98b8d64107921b01a951",
-      "compatibility_errors": [],
-      "component_gate": true,
+      "changed": true,
+      "commit": "07ca95c7633ef9eacdad4690c25487610b5720ef",
+      "compatibility_errors": [
+        "command failed rc=128: git -C /home/runner/work/_temp/veux-upstream-candidate-bundle/resukisu describe --tags --abbrev=0 07ca95c7633ef9eacdad4690c25487610b5720ef\nfatal: No names found, cannot describe anything.\n"
+      ],
+      "component_gate": false,
       "current_commit": "963810b7a14406599ced98b8d64107921b01a951",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
-      "local_version": 4609,
       "ref": "refs/heads/main",
       "review_reasons": [],
       "review_required": false,
-      "reviewed_interface": true,
+      "reviewed_interface": false,
       "snapshot_complete": true,
       "snapshot_missing": [],
-      "tag": "v4.2.0-rc3",
-      "uapi": 6,
-      "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35309"
+      "url": "https://github.com/ReSukiSU/ReSukiSU.git"
     },
     "susfs": {
-      "ahead": 1,
+      "ahead": 2,
       "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-      "changed": false,
-      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
+      "changed": true,
+      "commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "8a27905a91c279c853b843da93a29bc068829ade",
@@ -114,48 +112,48 @@
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.274",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     },
     "5.4.292": {
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.292",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     },
     "5.4.293": {
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.293",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     },
     "5.4.300": {
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.300",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     },
     "5.4.301": {
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.301",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     },
     "5.4.302": {
       "compile_performed": false,
       "device_pass_inferred": false,
       "kernel": "5.4.302",
-      "reason": "source integration is checked by the weekly V4 build",
+      "reason": "component candidate gate blocked before source integration",
       "status": "SKIPPED"
     }
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "7437c8123dfe8b0e4aee3634ead56a14a782b007",
+  "repository_sha": "70f0181014f58fcdafa2975dd1ecd01e2eb78111",
   "review_reasons": [
     "nomount: NoMount declared version changed: 23 -> 24"
   ],
