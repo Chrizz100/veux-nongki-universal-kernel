@@ -2,6 +2,10 @@ name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), B
 
 'on':
   workflow_dispatch:
+  schedule:
+  # Sunday 04:19 UTC - after the V4 updater (01:23 UTC + ~2-3h) has resolved and
+  # promoted the latest upstreams to CURRENT_BUILD.json, which this build follows.
+  - cron: '19 4 * * 0'
   push:
     branches: [main]
     paths:
@@ -105,6 +109,15 @@ jobs:
             test "$(git -C "$destination" rev-parse HEAD)" = "$commit"
             echo "$(git -C "$destination" rev-parse HEAD) $upstream"
           }
+          # Follow the updater's last promoted upstreams (BakaSU + NoMount) from
+          # CURRENT_BUILD.json, so the weekly build tracks whatever the V4 updater
+          # validated and promoted. Falls back to the env pins if a key is missing.
+          CB="common/contracts/CURRENT_BUILD.json"
+          if [ -f "$CB" ]; then
+            BAKASU_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['resukisu']['commit'])")"
+            NOMOUNT_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['nomount']['commit'])")"
+            echo "Folge promoteten Upstreams: BakaSU=$BAKASU_REV, NoMount=$NOMOUNT_REV"
+          fi
           fetch_source "$SRC/KernelSU" https://github.com/Baka-SU/BakaSU.git "$BAKASU_REV"
           # Upstream deleted tag v4.2.0-rc3; restore it locally at its known commit so
           # the genuine KSU version name (Kbuild describe) is reproduced in the image.
@@ -130,8 +143,16 @@ jobs:
           echo "BakaSU abgeleitet: Version Code $bakasu_vcode, Marker $bakasu_marker (Commit $BAKASU_REV)"
           fetch_source "$WORK/nomount" https://github.com/maxsteeel/nomount.git "$NOMOUNT_REV"
           test "$(realpath "$SRC/drivers/kernelsu")" = "$SRC/KernelSU/kernel"
-          test "$(git -C "$WORK/nomount" rev-list --count HEAD)" = 875
-          grep -Fx 'version=v2.4.0' "$WORK/nomount/module/module.prop"
+          # NoMount-Version NICHT fest verdrahten: aus dem gefolgten Commit ableiten
+          # (count via rev-list, Version aus module.prop, Marker "<BASE> (<count>)" aus
+          # kernel/src/nomount.h NOMOUNT_BASE_VERSION). Ein Bump braucht dann keinen
+          # Zahlendreh von Hand mehr - der Marker folgt automatisch dem Commit.
+          nomount_count=$(git -C "$WORK/nomount" rev-list --count HEAD)
+          nomount_ver=$(sed -n 's/^version=//p' "$WORK/nomount/module/module.prop")
+          nomount_base=$(sed -n 's/.*NOMOUNT_BASE_VERSION "\([0-9]*\)".*/\1/p' "$WORK/nomount/kernel/src/nomount.h" | head -1)
+          test -n "$nomount_ver"; test -n "$nomount_base"
+          echo "NOMOUNT_MARKER=$nomount_base ($nomount_count)" >> "$GITHUB_ENV"
+          echo "NoMount abgeleitet: $nomount_ver, Marker \"$nomount_base ($nomount_count)\" (Commit $NOMOUNT_REV)"
           mv "$SRC/fs/nomount" "$WORK/nomount-r13"
           ln -s "$WORK/nomount/kernel/src" "$SRC/fs/nomount"
           test -f "$SRC/fs/nomount/nomount.c"
@@ -791,7 +812,7 @@ jobs:
           log = build.read_text().splitlines()
           if raw[56:60] != b"ARMd":
               raise SystemExit("ARM64-Image-Kennung fehlt")
-          for marker in (os.environ["BAKASU_MARKER"].encode(), b"24 (875)", b"v2.4.0"):
+          for marker in (os.environ["BAKASU_MARKER"].encode(), os.environ["NOMOUNT_MARKER"].encode(), b"v2.4.0"):
               if marker + b"\0" not in raw:
                   raise SystemExit(f"Kennung fehlt im gelinkten Image: {marker.decode()}")
               print(f"Kernel-Image enthält {marker.decode()}")
@@ -801,9 +822,9 @@ jobs:
           if "-- BakaSU/compat: ksu_handle_post_execve hook not found" not in log:
               raise SystemExit("BakaSU nutzt nicht den LSM-Ersatzweg für post_execve")
           print("BakaSU nutzt bprm_committed_creds statt ksu_handle_post_execve.")
-          if b"nomount.version=24 (875)" not in metadata:
-              raise SystemExit("NoMount 24 (875) fehlt in den Modulmetadaten")
-          print(f"Kbuild meldet BakaSU {vcode} und NoMount 24 (875).")
+          if ("nomount.version=" + os.environ["NOMOUNT_MARKER"]).encode() not in metadata:
+              raise SystemExit("NoMount " + os.environ["NOMOUNT_MARKER"] + " fehlt in den Modulmetadaten")
+          print(f"Kbuild meldet BakaSU {vcode} und NoMount {os.environ['NOMOUNT_MARKER']}.")
           PY
           echo "SUS_PATH im gelinkten Image aktiv (CONFIG_KSU_SUSFS_SUS_PATH=y)" | tee -a "$LOGS/versionen.txt"
           cp "$image" "$dtb" "$OUT/System.map" "$OUT/Module.symvers" "$OUT/modules.builtin.modinfo" "$ART/"
@@ -875,7 +896,7 @@ jobs:
           release=$(cat "$OUT/include/config/kernel.release")
           python3 -I - "$BOOT/ausgabe/boot.img" "$BOOT/eingabe/Image" "$BOOT/eingabe/referenz-boot.img" \
             "$STOCK_RAMDISK_SHA256" "Linux version $release " \
-            "$BAKASU_MARKER" "v2.4.0" "24 (875)" <<'PY'
+            "$BAKASU_MARKER" "v2.4.0" "$NOMOUNT_MARKER" <<'PY'
           """Unabhängige Prüfung eines VEUX boot-v3 Images (128 MiB, AVB ohne Signatur).
 
           Aufruf: boot_pruefen.py <boot.img> <Image> <referenz-boot.img> <stock-ramdisk-sha256> [Kennung ...]
