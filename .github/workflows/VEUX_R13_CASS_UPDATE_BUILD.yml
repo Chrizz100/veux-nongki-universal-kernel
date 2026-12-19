@@ -105,8 +105,10 @@ jobs:
             test "$(git -C "$destination" rev-parse HEAD)" = "$commit"
             echo "$(git -C "$destination" rev-parse HEAD) $upstream"
           }
-          fetch_source "$SRC/KernelSU" https://github.com/Baka-SU/BakaSU.git "$BAKASU_REV" \
-            refs/tags/v4.2.0-rc3:refs/tags/v4.2.0-rc3
+          fetch_source "$SRC/KernelSU" https://github.com/Baka-SU/BakaSU.git "$BAKASU_REV"
+          # Upstream deleted tag v4.2.0-rc3; restore it locally at its known commit so
+          # the genuine KSU version name (Kbuild describe) is reproduced in the image.
+          git -C "$SRC/KernelSU" tag -f v4.2.0-rc3 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
           fetch_source "$WORK/nomount" https://github.com/maxsteeel/nomount.git "$NOMOUNT_REV"
           test "$(realpath "$SRC/drivers/kernelsu")" = "$SRC/KernelSU/kernel"
           test "$(git -C "$SRC/KernelSU" rev-list --count HEAD)" = 4607

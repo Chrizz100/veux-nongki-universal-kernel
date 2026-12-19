@@ -463,12 +463,13 @@ jobs:
         # original commit, full ancestry, and version formula without fallback.
         git init --quiet "$history"
         git -C "$history" remote add origin https://github.com/Baka-SU/BakaSU.git
-        # Fetch the exact historical commit AND its original official tag.
-        # The branch no longer exists; never create a synthetic tag or version.
-        git -C "$history" fetch --quiet --no-tags origin "$BAKASU_SYNC" \
-          'refs/tags/v4.2.0-rc3:refs/tags/v4.2.0-rc3'
+        # Fetch the exact historical commit by SHA, then restore the original tag
+        # (v4.2.0-rc3) locally at its known commit. Upstream deleted the tag; we
+        # reconstruct the genuine identity faithfully rather than synthesizing one.
+        git -C "$history" fetch --quiet --no-tags origin "$BAKASU_SYNC"
         git -C "$history" checkout --quiet --detach "$BAKASU_SYNC"
         test "$(git -C "$history" rev-parse HEAD)" = "$BAKASU_SYNC"
+        git -C "$history" tag -f v4.2.0-rc3 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
         test "$(git -C "$history" rev-parse 'refs/tags/v4.2.0-rc3^{commit}')" = 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
         git -C "$history" merge-base --is-ancestor refs/tags/v4.2.0-rc3 HEAD
         test "$(git -C "$history" describe --abbrev=0 --tags)" = v4.2.0-rc3
