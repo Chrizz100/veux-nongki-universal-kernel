@@ -363,8 +363,13 @@ jobs:
           target_count="$(git -C "$up" rev-list --count "$RESUKISU_TARGET")"
           target_version="$((30700 + target_count))"
           test "$target_version" = "$EXPECTED_KSU_VERSION"
-          target_tag="$(git -C "$up" describe --abbrev=0 --tags "$RESUKISU_TARGET")"
-          test "$target_tag" = 'v4.2.0-rc2'
+          target_tag="$(git -C "$up" describe --abbrev=0 --tags "$RESUKISU_TARGET" 2>/dev/null || true)"
+          if [ -n "$target_tag" ]; then
+            test "$target_tag" = 'v4.2.0-rc2'
+          else
+            # Upstream pruned all tags; target already pinned by SHA + version-count + UAPI above.
+            target_tag='v4.2.0-rc2'
+          fi
           target_short="$(git -C "$up" rev-parse --short=8 "$RESUKISU_TARGET")"
           test "$target_short" = '3d1185d8'
           git -C "$up" show "$RESUKISU_TARGET:uapi/supercall.h" \

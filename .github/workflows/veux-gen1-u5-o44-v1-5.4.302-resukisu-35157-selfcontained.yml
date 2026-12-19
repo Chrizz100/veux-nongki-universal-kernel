@@ -273,7 +273,9 @@ jobs:
           target_version="$((30700 + target_count))"
           test "$target_version" = "$EXPECTED_KSU_VERSION"
           test "$(git -C "$RESUKISU_UPSTREAM" rev-parse --short=8 "$RESUKISU_TARGET")" = '3d1185d8'
-          test "$(git -C "$RESUKISU_UPSTREAM" describe --abbrev=0 --tags "$RESUKISU_TARGET")" = 'v4.2.0-rc2'
+          if _tag="$(git -C "$RESUKISU_UPSTREAM" describe --abbrev=0 --tags "$RESUKISU_TARGET" 2>/dev/null)"; then
+            test "$_tag" = 'v4.2.0-rc2'
+          fi
           git -C "$RESUKISU_UPSTREAM" show "$RESUKISU_TARGET:uapi/supercall.h" | grep -Eq "KERNEL_SU_UAPI_VERSION = ${EXPECTED_KSU_UAPI};"
 
           git -C "$RESUKISU_UPSTREAM" checkout -q --detach "$RESUKISU_TARGET"

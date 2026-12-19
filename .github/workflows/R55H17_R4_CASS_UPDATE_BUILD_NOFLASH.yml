@@ -302,15 +302,15 @@ jobs:
         # original commit, full ancestry, and version formula without fallback.
         git init --quiet "$history"
         git -C "$history" remote add origin https://github.com/Baka-SU/BakaSU.git
-        # Fetch the exact historical commit AND its original official tag.
-        # The branch no longer exists; never create a synthetic tag or version.
+        # Fetch the exact historical commit AND the rc3 provenance commit directly.
+        # Upstream deleted all tags; pin by the reachable commit SHA instead of the tag
+        # ref (never synthesize a tag). Tag v4.2.0-rc3 pointed at this exact commit.
         git -C "$history" fetch --quiet --no-tags origin "$BAKASU_SYNC" \
-          'refs/tags/v4.2.0-rc3:refs/tags/v4.2.0-rc3'
+          239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
         git -C "$history" checkout --quiet --detach "$BAKASU_SYNC"
         test "$(git -C "$history" rev-parse HEAD)" = "$BAKASU_SYNC"
-        test "$(git -C "$history" rev-parse 'refs/tags/v4.2.0-rc3^{commit}')" = 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
-        git -C "$history" merge-base --is-ancestor refs/tags/v4.2.0-rc3 HEAD
-        test "$(git -C "$history" describe --abbrev=0 --tags)" = v4.2.0-rc3
+        test "$(git -C "$history" rev-parse '239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb^{commit}')" = 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb
+        git -C "$history" merge-base --is-ancestor 239e1e8871b8fcd51a6e5b3002e0ba522fdd99fb HEAD
         test "$(git -C "$history" rev-parse 'HEAD^{tree}')" = ac3682909827ba7d3f382e10cfeec9bdd71ae78d
         test "$(git -C "$history" rev-parse 'HEAD^')" = ebd6382e405b33c67e53f1ea29fdf443b8a533d5
         test ! -f "$history/.git/shallow"
