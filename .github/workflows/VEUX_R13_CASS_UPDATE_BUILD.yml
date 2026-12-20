@@ -155,7 +155,7 @@ jobs:
           echo "NOMOUNT_VER=$nomount_ver" >> "$GITHUB_ENV"
           # Vollständige, klare Kernel-Beschriftung für Artefaktnamen, ZIP und README.
           # Schema: 5.4.274 - BakaSU<vcode> - SUSFS<ver> - NoMount<ver> - KHush<ver> - fgetPriority<short>|Nofgetpriority
-          khush_ver=$(sed -n 's/.*KHUSH_VERSION[^"]*"\([^"]*\)".*/\1/p' common/khush/payload/core/core.h | head -1)
+          khush_ver=$(sed -n 's/.*KHUSH_VERSION[^"]*"\([^"]*\)".*/\1/p' "$GITHUB_WORKSPACE/common/khush/payload/core/core.h" | head -1)
           nmc=${nomount_ver#v}
           if [ "${{ matrix.variant }}" = "fgp" ]; then fgp_part="fgetPriority${FGETPRIORITY_REV:0:7}"; else fgp_part="Nofgetpriority"; fi
           kernel_label="5.4.274-BakaSU${bakasu_vcode}-SUSFS2.4.0-NoMount${nmc}-KHush${khush_ver}-${fgp_part}"
