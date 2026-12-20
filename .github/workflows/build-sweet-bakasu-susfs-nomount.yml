@@ -41,10 +41,14 @@ on:
         description: "Kernel-API-Backports fuer BakaSU (cyberc3dr) anwenden"
         type: boolean
         default: true
-      with_prio_hook:
-        description: "KHush prio-Hook (getpriority/setpriority/ioprio = fgetpriority-Ersatz). false = schlanke Variante ohne prio-Hiding"
+      with_fgetpriority:
+        description: "fgetpriority (aerath-stuff, in-tree) einbauen - getpriority/setpriority/ioprio-Hiding"
         type: boolean
         default: true
+      with_khush:
+        description: "KHush (RabehX, in-tree) einbauen - Binder+VFS App-/Ordner-Hiding. Bei 'beides an' laeuft KHush ohne eigenen prio-Hook (fgetpriority uebernimmt das)"
+        type: boolean
+        default: false
       stock_boot_url:
         description: "Optional: eigener Link zu boot.img oder ROM-Zip (leer = offizielles MIUI V14.0.9.0.TKFEUXM)"
         required: false
@@ -71,7 +75,7 @@ env:
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
   # Variantenkennung fuer Dateinamen (Bootloop-Eingrenzung)
-  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}_kh-${{ inputs.with_prio_hook && 'prio' || 'noprio' }}
+  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}_fgp-${{ inputs.with_fgetpriority && 'an' || 'aus' }}_kh-${{ inputs.with_khush && 'an' || 'aus' }}
   # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
   # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
   # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
@@ -531,17 +535,48 @@ jobs:
           bash backport_patches.sh
 
       # ---------------------------------------------------------------
-      - name: KHush einbinden (in-tree, 4.14-Port; ersetzt fgetpriority)
-        if: ${{ !inputs.minimal }}
+      - name: fgetpriority einbinden (in-tree, aerath-stuff; getpriority-Hiding)
+        if: ${{ !inputs.minimal && inputs.with_fgetpriority }}
+        working-directory: kernel
+        run: |
+          set -e
+          # fgetpriority (aerath-stuff) fest in den Kernel statt als loses LKM.
+          # So entsteht kein /data/adb/modules/fgetpriority-Ordner. Neuer Stand
+          # mit vereinfachter Erkennung (ohne isolated-uid-Checks) = Commit
+          # a02e9b3 (PR #22), entspricht dem Modul v0.0.4_cqfix2.
+          FGP_REV=a02e9b38495a9e6fddc6452e6ea7fc273e871c67
+          git init -q ../fgetpriority
+          git -C ../fgetpriority remote add origin https://github.com/aerath-stuff/fgetpriority.git
+          git -C ../fgetpriority fetch -q --filter=blob:none --no-tags origin "$FGP_REV"
+          git -C ../fgetpriority checkout -q --detach "$FGP_REV"
+          test "$(git -C ../fgetpriority rev-parse HEAD)" = "$FGP_REV"
+          mkdir -p drivers/fgetpriority
+          cp ../fgetpriority/kernel/{Kconfig,Makefile,main.c,kernel.h,arch.h,arm64_branch_patch.h,routine.h,routine_kp.c,routine_raw.c} drivers/fgetpriority/
+          # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig \
+            || sed -i '/^endmenu/i source "drivers/fgetpriority/Kconfig"' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile \
+            || printf '\n# fgetpriority (getpriority hiding)\nobj-$(CONFIG_FGETPRIORITY) += fgetpriority/\n' >> drivers/Makefile
+          test -f drivers/fgetpriority/main.c
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile
+          git add -A
+          git commit -qm "drivers: fgetpriority built-in (aerath-stuff a02e9b3)"
+
+      - name: KHush einbinden (in-tree, 4.14-Port)
+        if: ${{ !inputs.minimal && inputs.with_khush }}
         working-directory: kernel
         env:
-          KHUSH_PRIO: ${{ inputs.with_prio_hook && '1' || '0' }}
+          # prio-Hook nur, wenn KHush an UND fgetpriority aus ist. Sind beide an,
+          # uebernimmt fgetpriority das getpriority/setpriority/ioprio-Hiding, und
+          # KHush laeuft ohne prio-Hook (kein doppelter Hook).
+          KHUSH_PRIO: ${{ (inputs.with_khush && !inputs.with_fgetpriority) && '1' || '0' }}
         run: |
           set -e
           # KHush (RabehX/KHush) in-tree: kernel-level App-/Ordner-Hiding ueber
-          # Binder+VFS. Ersetzt fgetpriority (dessen getpriority-Hiding uebernimmt
-          # KHush ueber den prio-Hook mit, steuerbar per with_prio_hook).
-          # Laeuft NACH SUSFS/BakaSU (gleiche Position wie zuvor fgetpriority):
+          # Binder+VFS. getpriority-Hiding uebernimmt KHush ueber den prio-Hook
+          # (KHUSH_PRIO), sofern fgetpriority nicht separat eingebaut ist.
+          # Laeuft NACH SUSFS/BakaSU und NACH fgetpriority:
           # die KHush-Anker treffen andere Zeilen als die SUSFS-Hooks (verifiziert).
           git clone --depth=1 https://github.com/RabehX/KHush.git ../khush
           cp ../khush/patches/include/linux/khush.h include/linux/khush.h
@@ -726,7 +761,9 @@ jobs:
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
             echo "CONFIG_MI_EXCEPTION_LOG=y"
-            echo "CONFIG_KHUSH=y"
+            # fgetpriority / KHush nur, wenn der jeweilige Step sie eingebaut hat
+            if [ "${{ inputs.with_fgetpriority }}" = "true" ]; then echo "CONFIG_FGETPRIORITY=y"; fi
+            if [ "${{ inputs.with_khush }}" = "true" ]; then echo "CONFIG_KHUSH=y"; fi
             if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
             # Bau-Identitaet: Release-Suffix kommt ausschliesslich aus
             # .scmversion (Stock-Suffix), nicht aus CONFIG_LOCALVERSION/-perf
@@ -804,7 +841,10 @@ jobs:
         run: |
           # Fail-safe: die Benennung darf den Build nie abbrechen.
           set +e
-          # Schema wie bei veux: sweet-<kernelver>-BakaSU<ver>-SUSFS<ver>-NoMount<ver>-KHush<ver>-fgetPriority|Nofgetpriority
+          # Schema wie bei veux: sweet-<kernelver>-BakaSU<ver>-SUSFS<ver>-NoMount<ver>
+          # plus -fgetPriority<ver> und/oder -KHush<ver>, jeweils NUR wenn die
+          # Komponente wirklich eingebaut ist. Ist keine von beiden an, bleibt
+          # der Name ohne Zusatz (= die "ohne fgetPriority/KHush"-Variante).
           V=$(grep -m1 '^VERSION =' Makefile | grep -oE '[0-9]+')
           P=$(grep -m1 '^PATCHLEVEL =' Makefile | grep -oE '[0-9]+')
           S=$(grep -m1 '^SUBLEVEL =' Makefile | grep -oE '[0-9]+')
@@ -814,8 +854,9 @@ jobs:
           KHUSH_VER=$(grep -oE '"v[0-9][0-9.]*"' ../khush/update.json 2>/dev/null | tr -d '"' | head -1)
           # BakaSU-Versionscode aus dem Build-Output (../build.log, vom "Kernel bauen"-Step geteet)
           BAKASU_VER=$(grep -oiE 'BakaSU version code:[[:space:]]*[0-9]+' ../build.log 2>/dev/null | grep -oE '[0-9]+' | tail -1)
-          FGP='${{ inputs.with_prio_hook && 'fgetPriority' || 'Nofgetpriority' }}'
-          KNAME="sweet-${KVER:-4.14.190}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}-KHush${KHUSH_VER:-v0.1}-${FGP}"
+          KNAME="sweet-${KVER:-4.14.190}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}"
+          if [ "${{ inputs.with_fgetpriority }}" = "true" ]; then KNAME="${KNAME}-fgetPriorityv0.0.4"; fi
+          if [ "${{ inputs.with_khush }}" = "true" ]; then KNAME="${KNAME}-KHush${KHUSH_VER:-v0.1}"; fi
           echo "KNAME=$KNAME" >> "$GITHUB_ENV"
           echo "Artefaktname: $KNAME"
           true
@@ -841,7 +882,7 @@ jobs:
           # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
           {
             printf '%s\n' "properties() { '"
-            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount+KHush"
+            printf '%s\n' "kernel.string=${KNAME:-sweet BakaSU+SUSFS+NoMount}"
             printf '%s\n' "do.devicecheck=1"
             printf '%s\n' "do.modules=0"
             printf '%s\n' "do.systemless=1"
