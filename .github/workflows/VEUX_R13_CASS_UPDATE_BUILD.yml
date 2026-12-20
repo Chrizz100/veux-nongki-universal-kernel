@@ -152,6 +152,16 @@ jobs:
           nomount_base=$(sed -n 's/.*NOMOUNT_BASE_VERSION "\([0-9]*\)".*/\1/p' "$WORK/nomount/kernel/src/nomount.h" | head -1)
           test -n "$nomount_ver"; test -n "$nomount_base"
           echo "NOMOUNT_MARKER=$nomount_base ($nomount_count)" >> "$GITHUB_ENV"
+          echo "NOMOUNT_VER=$nomount_ver" >> "$GITHUB_ENV"
+          # Vollständige, klare Kernel-Beschriftung für Artefaktnamen, ZIP und README.
+          # Schema: 5.4.274 - BakaSU<vcode> - SUSFS<ver> - NoMount<ver> - KHush<ver> - fgetPriority<short>|Nofgetpriority
+          khush_ver=$(sed -n 's/.*KHUSH_VERSION[^"]*"\([^"]*\)".*/\1/p' common/khush/payload/core/core.h | head -1)
+          nmc=${nomount_ver#v}
+          if [ "${{ matrix.variant }}" = "fgp" ]; then fgp_part="fgetPriority${FGETPRIORITY_REV:0:7}"; else fgp_part="Nofgetpriority"; fi
+          kernel_label="5.4.274-BakaSU${bakasu_vcode}-SUSFS2.4.0-NoMount${nmc}-KHush${khush_ver}-${fgp_part}"
+          echo "KERNEL_LABEL=$kernel_label" >> "$GITHUB_ENV"
+          echo "KHUSH_VER=$khush_ver" >> "$GITHUB_ENV"
+          echo "Kernel-Beschriftung: $kernel_label"
           echo "NoMount abgeleitet: $nomount_ver, Marker \"$nomount_base ($nomount_count)\" (Commit $NOMOUNT_REV)"
           mv "$SRC/fs/nomount" "$WORK/nomount-r13"
           ln -s "$WORK/nomount/kernel/src" "$SRC/fs/nomount"
@@ -837,7 +847,7 @@ jobs:
       - name: Gebauten Kernel hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-KHush-Kernel-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Kernel-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/artefakt/
           if-no-files-found: error
           retention-days: 7
@@ -1037,7 +1047,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_5.4.274_BakaSU${BAKASU_VCODE}_SUSFS240_NoMount240_KHush_${{ matrix.variant }}_AK3.zip
+          zip_name=VEUX_R13_${KERNEL_LABEL}_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -1214,8 +1224,18 @@ jobs:
           cp "$BOOT/repack-arbeit/REPACK_RESULT.txt" "$BOOT/ausgabe/"
           cp "$LOGS/boot-pruefung.log" "$BOOT/ausgabe/BOOT_PRUEFUNG.txt"
           (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
+          if [ "${{ matrix.variant }}" = "fgp" ]; then FGP_STATUS="${FGETPRIORITY_REV:0:7} (built-in)"; else FGP_STATUS="nicht enthalten"; fi
           cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
-          VEUX R13 CASS 5.4.274 - BakaSU @@VCODE@@, SUSFS 2.4.0, NoMount 2.4.0
+          VEUX R13 CASS 5.4.274 (Variante @@VARIANT@@) - Kernel-Beschriftung
+          @@LABEL@@
+
+          Kernel:        5.4.274-qgki (ARM64)
+          BakaSU:        @@VCODE@@  (@@MARKER@@)
+          SUSFS:         2.4.0
+          NoMount:       @@NOMOUNT@@
+          KHush:         @@KHUSH@@ (in-tree)
+          fgetpriority:  @@FGP@@
+          Variante:      @@VARIANT@@  (fgp = mit fgetpriority, nofgp = ohne)
 
           boot.img: Release-Boot v1.0.0-beta1 (Stock-Ramdisk) mit neuem Kernel,
           AVB-Hash neu berechnet. Zum Testen zuerst: fastboot boot boot.img
@@ -1230,12 +1250,18 @@ jobs:
           TXT
           sed -i 's/^          //' "$BOOT/ausgabe/LIESMICH.txt"
           sed -i "s/@@VCODE@@/$BAKASU_VCODE/" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s/@@VARIANT@@/${{ matrix.variant }}/g" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s|@@MARKER@@|$BAKASU_MARKER|" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s|@@NOMOUNT@@|$NOMOUNT_VER ($NOMOUNT_MARKER)|" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s|@@FGP@@|$FGP_STATUS|" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s|@@KHUSH@@|$KHUSH_VER|" "$BOOT/ausgabe/LIESMICH.txt"
+          sed -i "s|@@LABEL@@|$KERNEL_LABEL|" "$BOOT/ausgabe/LIESMICH.txt"
           ls -l "$BOOT/ausgabe"
 
       - name: boot.img und AK3 hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-KHush-Boot-und-AK3-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Boot-AK3-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/boot/ausgabe/
           if-no-files-found: error
           retention-days: 14
@@ -1244,7 +1270,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-KHush-Bauprotokolle-${{ matrix.variant }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Bauprotokolle-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/nachweise/
           if-no-files-found: warn
           retention-days: 14
