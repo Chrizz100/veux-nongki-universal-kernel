@@ -499,11 +499,8 @@ jobs:
           # Eintraege in drivers/Makefile und drivers/Kconfig an.
           REF="${{ inputs.bakasu_ref }}"
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
-            | bash -s -- ${REF:-} 2>&1 | tee ../bakasu-setup.log
+            | bash -s -- ${REF:-}
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
-          # BakaSU-Versionscode fuer die Artefaktbenennung (veux-Schema) erfassen
-          BAKASU_VER=$(grep -oiE 'version code:[[:space:]]*[0-9]+' ../bakasu-setup.log | grep -oE '[0-9]+' | tail -1)
-          echo "BAKASU_VER=${BAKASU_VER:-unknown}" >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------
       - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
@@ -805,7 +802,8 @@ jobs:
         if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
-          set -e
+          # Fail-safe: die Benennung darf den Build nie abbrechen.
+          set +e
           # Schema wie bei veux: sweet-<kernelver>-BakaSU<ver>-SUSFS<ver>-NoMount<ver>-KHush<ver>-fgetPriority|Nofgetpriority
           V=$(grep -m1 '^VERSION =' Makefile | grep -oE '[0-9]+')
           P=$(grep -m1 '^PATCHLEVEL =' Makefile | grep -oE '[0-9]+')
@@ -814,10 +812,13 @@ jobs:
           SUSFS_VER=$(grep -oE '"v[0-9][0-9.]*"' include/linux/susfs.h 2>/dev/null | tr -d '"' | head -1)
           NOMOUNT_VER=$(grep -m1 '^version=' NoMount/module/module.prop 2>/dev/null | cut -d= -f2 | tr -d '\r')
           KHUSH_VER=$(grep -oE '"v[0-9][0-9.]*"' ../khush/update.json 2>/dev/null | tr -d '"' | head -1)
+          # BakaSU-Versionscode aus dem Build-Output (../build.log, vom "Kernel bauen"-Step geteet)
+          BAKASU_VER=$(grep -oiE 'BakaSU version code:[[:space:]]*[0-9]+' ../build.log 2>/dev/null | grep -oE '[0-9]+' | tail -1)
           FGP='${{ inputs.with_prio_hook && 'fgetPriority' || 'Nofgetpriority' }}'
-          KNAME="sweet-${KVER}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}-KHush${KHUSH_VER:-v0.1}-${FGP}"
+          KNAME="sweet-${KVER:-4.14.190}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}-KHush${KHUSH_VER:-v0.1}-${FGP}"
           echo "KNAME=$KNAME" >> "$GITHUB_ENV"
           echo "Artefaktname: $KNAME"
+          true
 
       - name: AnyKernel3-Zip packen
         working-directory: kernel
