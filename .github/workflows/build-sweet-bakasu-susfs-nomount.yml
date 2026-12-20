@@ -556,7 +556,7 @@ jobs:
           # Hook-Punkte in 7 Kerneldateien setzen. Fail-loud: ein nicht passender
           # Anker bricht den Build hier ab und nennt die Stelle im Log.
           # KHUSH_PRIO steuert die getpriority/setpriority/ioprio-Hooks.
-          python3 "$GITHUB_WORKSPACE/.github/scripts/khush_intree_hooks.py" .
+          python3 ../repo/sweet/tools/khush_intree_hooks.py .
           test -f drivers/khush/khush_intree.c
           grep -q 'drivers/khush/Kconfig' drivers/Kconfig
           grep -q 'CONFIG_KHUSH' drivers/Makefile
