@@ -499,8 +499,11 @@ jobs:
           # Eintraege in drivers/Makefile und drivers/Kconfig an.
           REF="${{ inputs.bakasu_ref }}"
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
-            | bash -s -- ${REF:-}
+            | bash -s -- ${REF:-} 2>&1 | tee ../bakasu-setup.log
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+          # BakaSU-Versionscode fuer die Artefaktbenennung (veux-Schema) erfassen
+          BAKASU_VER=$(grep -oiE 'version code:[[:space:]]*[0-9]+' ../bakasu-setup.log | grep -oE '[0-9]+' | tail -1)
+          echo "BAKASU_VER=${BAKASU_VER:-unknown}" >> "$GITHUB_ENV"
 
       # ---------------------------------------------------------------
       - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
@@ -798,6 +801,24 @@ jobs:
           echo "OK: /proc/version und uname sind byte-identisch mit dem Stock-Kernel"
 
       # ---------------------------------------------------------------
+      - name: Namen bauen (veux-Schema)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # Schema wie bei veux: sweet-<kernelver>-BakaSU<ver>-SUSFS<ver>-NoMount<ver>-KHush<ver>-fgetPriority|Nofgetpriority
+          V=$(grep -m1 '^VERSION =' Makefile | grep -oE '[0-9]+')
+          P=$(grep -m1 '^PATCHLEVEL =' Makefile | grep -oE '[0-9]+')
+          S=$(grep -m1 '^SUBLEVEL =' Makefile | grep -oE '[0-9]+')
+          KVER="${V}.${P}.${S}"
+          SUSFS_VER=$(grep -oE '"v[0-9][0-9.]*"' include/linux/susfs.h 2>/dev/null | tr -d '"' | head -1)
+          NOMOUNT_VER=$(grep -m1 '^version=' NoMount/module/module.prop 2>/dev/null | cut -d= -f2 | tr -d '\r')
+          KHUSH_VER=$(grep -oE '"v[0-9][0-9.]*"' ../khush/update.json 2>/dev/null | tr -d '"' | head -1)
+          FGP='${{ inputs.with_prio_hook && 'fgetPriority' || 'Nofgetpriority' }}'
+          KNAME="sweet-${KVER}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}-KHush${KHUSH_VER:-v0.1}-${FGP}"
+          echo "KNAME=$KNAME" >> "$GITHUB_ENV"
+          echo "Artefaktname: $KNAME"
+
       - name: AnyKernel3-Zip packen
         working-directory: kernel
         run: |
@@ -819,7 +840,7 @@ jobs:
           # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
           {
             printf '%s\n' "properties() { '"
-            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount"
+            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount+KHush"
             printf '%s\n' "do.devicecheck=1"
             printf '%s\n' "do.modules=0"
             printf '%s\n' "do.systemless=1"
@@ -836,7 +857,7 @@ jobs:
             printf '%s\n' "split_boot;"
             printf '%s\n' "flash_boot;"
           } > anykernel.sh
-          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M)-${VARIANT}.zip"
+          OUT="${KNAME}.zip"
           zip -r9 "../$OUT" . -x '.git*'
           echo "ZIP=$OUT" >> "$GITHUB_ENV"
 
@@ -953,7 +974,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sweet-kernel-${{ env.VARIANT }}
+          name: ${{ env.KNAME != '' && env.KNAME || format('sweet-kernel-{0}', env.VARIANT) }}
           path: |
             *.zip
             *-boot.img
