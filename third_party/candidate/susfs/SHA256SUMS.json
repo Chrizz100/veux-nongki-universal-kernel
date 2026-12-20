@@ -1,7 +1,7 @@
 {
   "LICENSE": "3da27bc7c6a063f498b4278372d48e113453f93aecc709f44276e278fc0cac12",
   "README.md": "e5b8c8a2cdeefb99a075a863b9cb33236e33dd50a357caa85e0b3960d5047a57",
-  "_VEUX_CANDIDATE.json": "50de6f5182ad6d363de3a42f116c835e884bd7e04be4eb7f2268d130ea43a8c1",
+  "_VEUX_CANDIDATE.json": "9eb6814f5ec5dbf6d4ed92a0a472092726bdf81c7d142b03c0bed588cbd2396c",
   "kernel_patches/50_add_susfs_in_gki-android13-5.10.patch": "828f15d8a2c401e9e16b9d5004626a177a4c12c7ccb13e7e422ffea75fb50691",
   "kernel_patches/KernelSU/10_enable_susfs_for_ksu.patch": "c4781ce447ed71c4c709d29b33973ac8ac3bd73c89235e7169d355ef47bb5d11",
   "kernel_patches/fs/susfs.c": "660cba571005b52645801769e34b464745d1fbb15f32d3d06769f3b573715806",

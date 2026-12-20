@@ -1,29 +1,31 @@
 {
-  "ahead": 29,
-  "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+  "ahead": 39,
+  "base": "963810b7a14406599ced98b8d64107921b01a951",
   "build_verified": false,
   "changed": true,
-  "commit": "07ca95c7633ef9eacdad4690c25487610b5720ef",
-  "compatibility_errors": [
-    "command failed rc=128: git -C /home/runner/work/_temp/veux-upstream-candidate-bundle/resukisu describe --tags --abbrev=0 07ca95c7633ef9eacdad4690c25487610b5720ef\nfatal: No names found, cannot describe anything.\n"
-  ],
+  "commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+  "compatibility_errors": [],
   "component": "resukisu",
-  "component_gate": false,
+  "component_gate": true,
   "copied_paths": [
     "kernel",
     "uapi",
     "LICENSE"
   ],
-  "current_commit": "963810b7a14406599ced98b8d64107921b01a951",
+  "current_commit": "477ae3f9dd6bc028ec8892e6367ae123d3b00604",
   "device_pass_inferred": false,
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,
+  "local_version": 4648,
   "missing_paths": [],
   "ref": "refs/heads/main",
   "review_reasons": [],
   "review_required": false,
-  "reviewed_interface": false,
+  "reviewed_interface": true,
   "schema": 1,
   "snapshot_kind": "unbuilt-upstream-candidate",
-  "url": "https://github.com/ReSukiSU/ReSukiSU.git"
+  "tag": "v1.0.0",
+  "uapi": 7,
+  "url": "https://github.com/ReSukiSU/ReSukiSU.git",
+  "version": "35348"
 }
