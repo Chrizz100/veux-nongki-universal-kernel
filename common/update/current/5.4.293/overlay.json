@@ -13,7 +13,7 @@
     ".resukisu/kernel/Kbuild": {
       "after": {
         "mode": 420,
-        "sha256": "0ff8e77039eeddb21b5e7dc8e2122777d5bdbabbc7d21b5283cca3268d9746e9"
+        "sha256": "0fea8ca024c914801e5be21cdc30a68e081342c7c3bb98995074d2e4b38aa415"
       },
       "before": {
         "mode": 420,
@@ -23,7 +23,7 @@
     ".resukisu/kernel/Kconfig": {
       "after": {
         "mode": 420,
-        "sha256": "5cc118cbf4132b78b2d83cb65ea76f93ea604279d6eb3881be2c9475c56bb983"
+        "sha256": "5d2cd2c02d7de4b57f16eb08c998f790b03a7ee321a1ab5e31b46f0649ac8e4d"
       },
       "before": {
         "mode": 420,
@@ -40,10 +40,20 @@
         "sha256": "d21033a0fb8b3324f5d0563361dcb3a5d75dbc7ac916a88dd8e21c322e24f7e4"
       }
     },
+    ".resukisu/kernel/build-all-x64.sh": {
+      "after": {
+        "mode": 493,
+        "sha256": "4780bbcb30310480b36b371db59425dc954fb8d998ae8358a2232633a0cad9b7"
+      },
+      "before": {
+        "mode": 493,
+        "sha256": "6c1ac137a10d6de3adc0ff905bf3e2b9bcbbfe4dc55edff84e8ee4d8e48bfbf8"
+      }
+    },
     ".resukisu/kernel/build-all.sh": {
       "after": {
         "mode": 493,
-        "sha256": "bc2639d8a14180b61d1fe79fde54f12c172c12b4127d73a4a51865fd5a207576"
+        "sha256": "b1aea5ecead8875ac7afecb3ad22f79254b285fbb9e8a56c8786e123b55892f9"
       },
       "before": {
         "mode": 493,
@@ -63,7 +73,7 @@
     ".resukisu/kernel/compat/kernel_compat.h": {
       "after": {
         "mode": 420,
-        "sha256": "080538111a2a85aeb5753f5b69d4121ec59e6c45fdf812619a3a7c911e0d541d"
+        "sha256": "21194acd386aab232ec9fd9361347ba2329f4d81c07f12ecd2576847afe41e7f"
       },
       "before": {
         "mode": 420,
@@ -73,7 +83,7 @@
     ".resukisu/kernel/core/init.c": {
       "after": {
         "mode": 420,
-        "sha256": "3a67b501e774fcb580e3fe333654674ecc5b623c4c61609fa6c7e34cf40ea94d"
+        "sha256": "802150e0e2313c94e0da45cb2950a77cac2ed0f4408d12386a84dfecd01804aa"
       },
       "before": {
         "mode": 420,
@@ -155,7 +165,7 @@
     ".resukisu/kernel/feature/selinux_hide/selinux_hide_auto.c": {
       "after": {
         "mode": 420,
-        "sha256": "c89adace30423545df22abd32d32760b21a815448b52de0659c273a7a7253c73"
+        "sha256": "37076e8b0eee36977eee7583af73d382b0d24f1b838f88db0f31d3780f8e9bcf"
       },
       "before": null
     },
@@ -183,7 +193,7 @@
     ".resukisu/kernel/feature/sucompat.c": {
       "after": {
         "mode": 420,
-        "sha256": "60b79738a2f750ed164dd0d9c92ce75dc88805bdeaa5b6c54c42346fa07241bc"
+        "sha256": "d2a7ccabc88933880a6b7f403e94c150e59827f5c4aa83b78c63625f009b5b1a"
       },
       "before": {
         "mode": 420,
@@ -193,7 +203,7 @@
     ".resukisu/kernel/feature/sucompat.h": {
       "after": {
         "mode": 420,
-        "sha256": "e18cda16748775dc9a3d53710fe2601a20c3a81c207114f127ad84eb61539473"
+        "sha256": "3a0a1ddc1d4b3055a118568fcf08090153d533ef0a43201bbb4a5b165965b54a"
       },
       "before": {
         "mode": 420,
@@ -203,7 +213,7 @@
     ".resukisu/kernel/hook/arm32/patch_memory.c": {
       "after": {
         "mode": 420,
-        "sha256": "212ed2b118eb6dd209af8460c9a51f01a9c239658ad3a58b9baa41278121d2ab"
+        "sha256": "4ecaa69a0aa1f71d186188a3741b88d15d59ef23c9f4a11cbefa02826b7b2488"
       },
       "before": {
         "mode": 420,
@@ -213,7 +223,7 @@
     ".resukisu/kernel/hook/arm64/patch_memory.c": {
       "after": {
         "mode": 420,
-        "sha256": "965ecc627c3206a08feee2076163638cfbb7bee938bd40e12dfb3089e1711692"
+        "sha256": "c14e317981e04aba4dafd5a69c0c3e1089f126a25a0e8b4479c34d3ada04a91f"
       },
       "before": {
         "mode": 420,
@@ -223,7 +233,7 @@
     ".resukisu/kernel/hook/arm64/syscall_hook.c": {
       "after": {
         "mode": 420,
-        "sha256": "02491071d5573b8c52cb1f4e9f86c83afd1af062c54e25bd1b03c9f4e687e35e"
+        "sha256": "b13f875fffe0c317b5660a5c172e5fee5b492637a9764f10ac966cad51318233"
       },
       "before": {
         "mode": 420,
@@ -233,7 +243,7 @@
     ".resukisu/kernel/hook/lsm_hooks.c": {
       "after": {
         "mode": 420,
-        "sha256": "2dff787a20344d50823783d699b3f16b55ec854a9012b0422e44ae92cff49a15"
+        "sha256": "f5fc0767fffac92b9b8af0d2223f4bdd8110cf4966b82f28ef5fe763251a7b70"
       },
       "before": {
         "mode": 420,
@@ -243,7 +253,7 @@
     ".resukisu/kernel/hook/patch_memory.h": {
       "after": {
         "mode": 420,
-        "sha256": "a50dfa8768c89d1f31f0b1133f44b4386c4765e75b64fc96d390fd9eeef947fc"
+        "sha256": "0be562584e6726fca718b59251e81db37d9cac9204a1513959f6dda88adc8f0c"
       },
       "before": {
         "mode": 420,
@@ -260,7 +270,7 @@
     ".resukisu/kernel/hook/riscv64/patch_memory.c": {
       "after": {
         "mode": 420,
-        "sha256": "417b34eb6968291d33d6fdeded971caad4067078459920e85b63402febc0cd95"
+        "sha256": "f4e46961f1bdc751ec8b83ba60299272e69924aab947a01f9de2040b6798d3f3"
       },
       "before": null
     },
@@ -281,7 +291,7 @@
     ".resukisu/kernel/hook/setuid_hook.c": {
       "after": {
         "mode": 420,
-        "sha256": "7395311570e6a9bf882c81eacc91fe7ae69527c163981eba98107a24e1aeadfb"
+        "sha256": "85f0708e9bbb2f5ff61489d0c5c1ee98eda082569c84e549f8618013647d4033"
       },
       "before": {
         "mode": 420,
@@ -291,7 +301,7 @@
     ".resukisu/kernel/hook/syscall_event_bridge.c": {
       "after": {
         "mode": 420,
-        "sha256": "b8e8558bfc48ae16bfd2999b20f5e3b6f5d98c01ef33e32987042dfaaec98991"
+        "sha256": "3160311ec7f6e48a3de3322df7b4faafd4a54eb850eef80220c1d15491e561d0"
       },
       "before": {
         "mode": 420,
@@ -311,17 +321,47 @@
     ".resukisu/kernel/hook/syscall_hook_manager.c": {
       "after": {
         "mode": 420,
-        "sha256": "d66ccbf995b673b5f4f657f4887721180fcc418ef04182a956f553ac235ab74a"
+        "sha256": "38ca7ecf4d8cfd4f02720066e808d821cfb7eecc1533ddbb4f40314791a26be0"
       },
       "before": {
         "mode": 420,
         "sha256": "d4490bb4a920878e934bc05b030f6f243b7b95ff65d529b96eaa86e42adea027"
       }
     },
+    ".resukisu/kernel/hook/tp_marker.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "f5cca7a9d89af2597abfa70e3c5dbc9a44bc7a95d7cf546f8af736f621ba92f8"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "73edbf5c5f7e9f5adb7c106c599d6dad53b651e3eef475866725dfeb68fce7d3"
+      }
+    },
+    ".resukisu/kernel/hook/tp_marker.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "315ee3394693b9236c77645e54a6392cd59909d3857281d61398d77f607abd87"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "af7de3d73905ce31bb3ccbc7d354496991ff98af8e643a03ff21f6df122fcceb"
+      }
+    },
+    ".resukisu/kernel/hook/x86_64/patch_memory.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "f36c82f6f2b461f61f5f9c53aa927d7bad6cb38ea0b31a413e232e72acad680a"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "8e563e1b577a680e1ba7dc8bea96682066f097e86b78004e560200a6bbf7a1af"
+      }
+    },
     ".resukisu/kernel/hook/x86_64/syscall_hook.c": {
       "after": {
         "mode": 420,
-        "sha256": "f5a67c219761f2853d13b12f17be721d499a10e5101f2d802e4c187d6b87177f"
+        "sha256": "8782e3bb64636ab1761129a0ef933ccd3b884ec962f4cdd1b78988fa99f03ea0"
       },
       "before": {
         "mode": 420,
@@ -365,7 +405,7 @@
     ".resukisu/kernel/infra/file_wrapper.c": {
       "after": {
         "mode": 420,
-        "sha256": "81dfdf4ff567d3ba6127846ab2519f7d65cbaa0f1ea2fac8ddd70d99e9759426"
+        "sha256": "53bc6467d54500bfb04018cde7f75a209ce546a18f57316ff13a16247aab9e50"
       },
       "before": {
         "mode": 420,
@@ -385,7 +425,7 @@
     ".resukisu/kernel/infra/symbol_resolver.c": {
       "after": {
         "mode": 420,
-        "sha256": "cbe68bb810fde0fec4ea415332414ac885fc085fce65a588bc127946b53989d4"
+        "sha256": "b4585440fde10eb591cfb6542fbbfbeacd47b23b13364a297526069d02dced9c"
       },
       "before": {
         "mode": 420,
@@ -405,17 +445,27 @@
     ".resukisu/kernel/manager/apk_sign.c": {
       "after": {
         "mode": 420,
-        "sha256": "5f8f0ba5bc13ed7c5c5fccc134e1859d1a68699b1ea379e3207184a3a87f254d"
+        "sha256": "d0ea628d86da1ea8738397b25611bb6afa667888431272dc61580d291d146f34"
       },
       "before": {
         "mode": 420,
         "sha256": "3c035641ca64a2cef881d791b50f507a1cd01d754debaf16526e88ddcf6e9a0a"
       }
     },
+    ".resukisu/kernel/manager/apk_sign.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "1a61e31c9f61a35af05bc1d2c5e667f88863331956e9decf2f946319de921b56"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "52ae73d04abc842e2277c3d7360cb325220569c1f888d09837ea5427ff34771f"
+      }
+    },
     ".resukisu/kernel/manager/manager.c": {
       "after": {
         "mode": 420,
-        "sha256": "2aa64b89d68473442e50e6b18ec87ea006a13eff68b78b63513a56318cdaa1e6"
+        "sha256": "b22a6ec5ef486eb10caca4bc80630762028a9a68603b4ff5c6a81b57a0c122bf"
       },
       "before": {
         "mode": 420,
@@ -425,7 +475,7 @@
     ".resukisu/kernel/manager/manager_identity.h": {
       "after": {
         "mode": 420,
-        "sha256": "371fef1e9a91bb269090a28f4dcc4c182c9eb2f696ce9c1380c61210ab1af358"
+        "sha256": "aa2b4d3228a465b81fea526c83672a1e1931dd5f81e9ee55f4c2cf06092009fb"
       },
       "before": {
         "mode": 420,
@@ -445,7 +495,7 @@
     ".resukisu/kernel/manager/pkg_observer.c": {
       "after": {
         "mode": 420,
-        "sha256": "c364594f76ec6ad46dbf1255111aad8cd2035e372ab631a93a8cfc78c00977d5"
+        "sha256": "625ca7cfff9d4b1ebeba9598a37cdb5eeef66bc751865679cdf666c0cb2548ee"
       },
       "before": {
         "mode": 420,
@@ -455,7 +505,7 @@
     ".resukisu/kernel/manager/throne_tracker.c": {
       "after": {
         "mode": 420,
-        "sha256": "d9d6d7790b30ebc53ccf854d7be6561455c708b74610bd75fa78e7f355465744"
+        "sha256": "115fc7287ddcc99c7cfe7a4bd6e537b0106b7276d7a0b72edcacb1bda3f7a007"
       },
       "before": {
         "mode": 420,
@@ -465,7 +515,7 @@
     ".resukisu/kernel/manager/throne_tracker.h": {
       "after": {
         "mode": 420,
-        "sha256": "9ada871b770067b94753712a69c65123954ac23f83a583c85713d518b4ec40b0"
+        "sha256": "9b61d45181e82f88486ae744a55d7a1c0b9aa0f19bb363ca314b5820fe1a08c5"
       },
       "before": {
         "mode": 420,
@@ -475,7 +525,7 @@
     ".resukisu/kernel/policy/allowlist.c": {
       "after": {
         "mode": 420,
-        "sha256": "b4f0140e58507248fffd88f7ebb541ec0ab0dcd107d927c075c3b11bf4ec534c"
+        "sha256": "9ff74aa262052a4205279be87c00bbd5b2ced1c78e0199417d6203d0803aa083"
       },
       "before": {
         "mode": 420,
@@ -485,11 +535,21 @@
     ".resukisu/kernel/policy/allowlist.h": {
       "after": {
         "mode": 420,
-        "sha256": "3d7ec32595e7116bbfbf357588053152ab0af657329cf77db73428c55968c1e7"
+        "sha256": "5c91c85c57d1f80ab2bd4a7a3b85f6b61d573b8bc01c89d51041d752d83776c1"
       },
       "before": {
         "mode": 420,
         "sha256": "66d9136ddd0e2711787681807e0d4eb37623c0f0b37eb66e78df7907f4a352ad"
+      }
+    },
+    ".resukisu/kernel/policy/app_profile.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "617141f19fd8a1ddee844f45a7f4d75d2fcb546dbafe23ff664b34401fc24920"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "18d15448ccad39ab6139b26563ec1fbf2d787c5d468c03037f8a3a3255b9c28d"
       }
     },
     ".resukisu/kernel/policy/feature.c": {
@@ -511,6 +571,20 @@
         "mode": 420,
         "sha256": "7e1b6b9464810c1c04d1028fb664242feeafa025f6a163edb5b7f4ce2022375d"
       }
+    },
+    ".resukisu/kernel/policy/uid_policy.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "a29ddf26a08c73859ba972587a1323f0d4802546cf901ffcefd32556c7be79d0"
+      },
+      "before": null
+    },
+    ".resukisu/kernel/policy/uid_policy.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "ff26a5538e303923f9b07298bea65c9ec1ee26cd22652c0ee5aadcf1b48cadec"
+      },
+      "before": null
     },
     ".resukisu/kernel/preinit/blob.S": {
       "after": {
@@ -896,10 +970,20 @@
         "sha256": "5707e75ec2c61c4b156d9c83c57fe2c7a4bf5ed890fe94a476cad21570469942"
       }
     },
+    ".resukisu/kernel/runtime/ksud_boot.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "2c3c4778c95e32a240286b72b3e0fae69a4afccbded599e8be35d0892bc20caf"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "fcca35b39def78c0f386320cd3c05ae297c5bb7303a3cd523d780abdf3536e39"
+      }
+    },
     ".resukisu/kernel/runtime/ksud_integration.c": {
       "after": {
         "mode": 420,
-        "sha256": "7874d7dd10eed9d6c596c79e07c9faab654994f7dea48ee2a2b238dd0b9b7481"
+        "sha256": "9f0db235eb096eb8815d603b98a6ea0cfce1f4b3a2878bc4bdf904b656d121d1"
       },
       "before": {
         "mode": 420,
@@ -926,7 +1010,7 @@
     ".resukisu/kernel/selinux/selinux.c": {
       "after": {
         "mode": 420,
-        "sha256": "7bc8b69fa235f1a199c0940bbf18761c30b7ff388d23ae6a1c4db0ed32957678"
+        "sha256": "575ad7bf78541e257bc32148e0b9ffa6a32f6b73ecf10722ead15d227cee8e3f"
       },
       "before": {
         "mode": 420,
@@ -986,17 +1070,37 @@
     ".resukisu/kernel/supercall/dispatch.c": {
       "after": {
         "mode": 420,
-        "sha256": "a7d8eb0d42bbfd6de46a2f50548d870ba09c687bda492ff55088f71b949baaf2"
+        "sha256": "4eac0bd6ad18154f7ed963cc6013a26995bed8cb443975b6ed2e96846b1c7f86"
       },
       "before": {
         "mode": 420,
         "sha256": "2fcc6576a414eaf032527b00cf02d4f18d1cb9bd5c8fae0825aa5b82d4668393"
       }
     },
+    ".resukisu/kernel/supercall/internal.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "f5c6e7321bcad2b3879389e2e85ea6947bff167682116d49563c19a092ed803a"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "6c7f9a9576bc25facacb4fa44a81fc142fcc0c47c3845265b03526fea14f2718"
+      }
+    },
+    ".resukisu/kernel/supercall/perm.c": {
+      "after": {
+        "mode": 420,
+        "sha256": "73f9e982e6db5da7068b80dcaf221412f67675a58a859f3971b720b510bb7b7e"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "6ec4f7c81c56543e6d106930c952b26559bb2261f6ed234a104ca1ca7cf2c9c5"
+      }
+    },
     ".resukisu/kernel/supercall/supercall.c": {
       "after": {
         "mode": 420,
-        "sha256": "160fbdd08bffe91a5337eadb8e2336ad209c4ecde7cb4eb7939069cf3bb8f3bc"
+        "sha256": "dc94f84ff48031d0f5988562d83ef2f82acc1682aa25b08d1579c460c5656bf3"
       },
       "before": {
         "mode": 420,
@@ -1013,7 +1117,7 @@
     ".resukisu/kernel/tools/code_generation/preinit_runner/preinit_runner.mk": {
       "after": {
         "mode": 420,
-        "sha256": "86be6735175758bafd98f176a483cde7c0e8952e7cd00b0f1e982c1770812ed6"
+        "sha256": "04807bdeacf2c7fb64a5fd6fd6f505f2c0aac8c9f91dd155ba569a3fdb464fef"
       },
       "before": null
     },
@@ -1030,6 +1134,16 @@
         "sha256": "5d65354bc6cc01fdb4c288ef69b5365e1b98cfe7619a8c942cbde99a3253b894"
       },
       "before": null
+    },
+    ".resukisu/kernel/tools/ddk_compatible.mk": {
+      "after": {
+        "mode": 420,
+        "sha256": "b01035e951f165a4c1bbc5be764a41f83a3f6a4c5769ffdee3d0e26563696639"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "db2a0f4cd6807fb29881afb95abce96bc2e0330166b9079b609356f98ee30ef8"
+      }
     },
     ".resukisu/kernel/tools/inline_hook_check.mk": {
       "after": {
@@ -1064,7 +1178,7 @@
     ".resukisu/kernel/tools/static_export_check.mk": {
       "after": {
         "mode": 420,
-        "sha256": "1fad20b842e4e8d54952a0286e4d29b1edc0d9690135220f59ac508873e67f1a"
+        "sha256": "4d0f89643123b22c70cf59380094715684440b67443c9698971c97268f6ae28a"
       },
       "before": {
         "mode": 420,
@@ -1081,20 +1195,60 @@
         "sha256": "fed05d93c03f11e252ff3fc411e0f2591059579ec0be8c32ab6b83bbd6a1d91e"
       }
     },
+    ".resukisu/uapi/app_profile.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "d0c7c93922bd4226a58e12c6b5e9ee4d5842ebdcb1ad465ea26d5ed49a7de2c7"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "dffad173122bb7bb183a61b5c24269e3cb36e3d4f22598cd34c0130945bed615"
+      }
+    },
     ".resukisu/uapi/feature.h": {
       "after": {
         "mode": 420,
-        "sha256": "173db5f7255ea4d4718499c47136909211db18fffaf5a59ede2d8329c25dd109"
+        "sha256": "040a0a67593cd1fbea96996fcb634f42034be6dde19480d3b64abdc142838a78"
       },
       "before": {
         "mode": 420,
         "sha256": "20f14ca2e1e5ae8d1035ddaeef2fc80f49445b88a609facfdc73557ea50df729"
       }
     },
+    ".resukisu/uapi/ksu.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "a326014a2b167ac57d122b73267d5397bd761703ee844794500e15ec13e3055e"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "0fd450a02d80ffd0ee0ae0294e6e6a12135ae0b67e67778ff994df7b83eddc77"
+      }
+    },
+    ".resukisu/uapi/selinux.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "282f748a3b9727ff81eabbb450bb312476dde33e3ff24c44f4f63a172e38727b"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "4a881bdd7d849fc53ba93b50a5491930dc24dcb461e7b8ee7d15e540217b9e77"
+      }
+    },
+    ".resukisu/uapi/sulog.h": {
+      "after": {
+        "mode": 420,
+        "sha256": "e288e739e77d08a3bea2ce9dd11d1e17f91e68d8fd2cdae6d2163b1fa09c6c0f"
+      },
+      "before": {
+        "mode": 420,
+        "sha256": "a84726fb3e103f134b0900a0c41ece3d6ce72f89ba97ad2fc4365729f7c64a9c"
+      }
+    },
     ".resukisu/uapi/supercall.h": {
       "after": {
         "mode": 420,
-        "sha256": "ca9b0db60a58ad8252d268f75b4283676e2fb95c5274d5b8f482ac74607e7d9d"
+        "sha256": "0c854cfef24a01acbac712c3c9934119fc2adb30049972ed91079498544c667a"
       },
       "before": {
         "mode": 420,
@@ -1161,21 +1315,21 @@
     "fs/nomount/Makefile": {
       "after": {
         "mode": 420,
-        "sha256": "1191fe9ef8e2f3549419fd90a118fbe3d11fc02a04b6353bae0e81be27e03e62"
+        "sha256": "4789fa305c754e4c785d13c895ca08f6d73092b4516cfe1604ec98cf41286232"
       },
       "before": null
     },
     "fs/nomount/nomount.c": {
       "after": {
         "mode": 420,
-        "sha256": "b3b4b97972c1b250de372bf5c55aa3eb01f635968a4a0bbaaa957eb4da65fd78"
+        "sha256": "b2e8daa3bea443f65e241c2b6babf553effae49d2bc7ff503e1059941ada316c"
       },
       "before": null
     },
     "fs/nomount/nomount.h": {
       "after": {
         "mode": 420,
-        "sha256": "a396b6469fc4912e9d93179ace982468dc466f8b2a83ce6e4b606857b015941c"
+        "sha256": "7b2c8029ead3af107e3ff48bb5fb046f38b78df4dbe8c8c977222c7888ebb41a"
       },
       "before": null
     },
@@ -1304,37 +1458,86 @@
   "recipe_blob": "25a7a1c3d51194e26cfd929f85a81045dbdfac7b",
   "targets": {
     "nomount": {
-      "ahead": 0,
+      "ahead": 94,
       "base": "6849f00a342b80338fb4398765f75f014dbcd557",
-      "commit": "6849f00a342b80338fb4398765f75f014dbcd557",
+      "commit": "cd1cc931bafe07aafa42a5836fcaef0175a9d05a",
       "dynamic_commit_count": true,
       "integrated_commit": "6849f00a342b80338fb4398765f75f014dbcd557",
-      "kernel_paths_changed": [],
+      "kernel_paths_changed": [
+        "kernel/src/Makefile",
+        "kernel/src/nomount.c",
+        "kernel/src/nomount.h"
+      ],
       "ref": "refs/heads/master",
       "url": "https://github.com/maxsteeel/nomount.git",
-      "version": "23",
+      "version": "24",
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 1,
-      "base": "ee6f4c6d95aceb355856382e933b796e32df47d1",
-      "commit": "963810b7a14406599ced98b8d64107921b01a951",
-      "integrated_commit": "ee6f4c6d95aceb355856382e933b796e32df47d1",
+      "ahead": 37,
+      "base": "963810b7a14406599ced98b8d64107921b01a951",
+      "commit": "477ae3f9dd6bc028ec8892e6367ae123d3b00604",
+      "integrated_commit": "963810b7a14406599ced98b8d64107921b01a951",
       "kernel_paths_changed": [
-        "kernel/hook/arm32/patch_memory.c"
+        "kernel/Kbuild",
+        "kernel/Kconfig",
+        "kernel/build-all-x64.sh",
+        "kernel/build-all.sh",
+        "kernel/compat/kernel_compat.h",
+        "kernel/core/init.c",
+        "kernel/feature/selinux_hide/selinux_hide_auto.c",
+        "kernel/feature/sucompat.c",
+        "kernel/feature/sucompat.h",
+        "kernel/hook/arm32/patch_memory.c",
+        "kernel/hook/arm64/patch_memory.c",
+        "kernel/hook/arm64/syscall_hook.c",
+        "kernel/hook/lsm_hooks.c",
+        "kernel/hook/patch_memory.h",
+        "kernel/hook/riscv64/patch_memory.c",
+        "kernel/hook/setuid_hook.c",
+        "kernel/hook/syscall_event_bridge.c",
+        "kernel/hook/syscall_hook_manager.c",
+        "kernel/hook/tp_marker.c",
+        "kernel/hook/tp_marker.h",
+        "kernel/hook/x86_64/patch_memory.c",
+        "kernel/hook/x86_64/syscall_hook.c",
+        "kernel/infra/file_wrapper.c",
+        "kernel/infra/symbol_resolver.c",
+        "kernel/manager/apk_sign.c",
+        "kernel/manager/apk_sign.h",
+        "kernel/manager/manager.c",
+        "kernel/manager/manager_identity.h",
+        "kernel/manager/pkg_observer.c",
+        "kernel/manager/throne_tracker.c",
+        "kernel/manager/throne_tracker.h",
+        "kernel/policy/allowlist.c",
+        "kernel/policy/allowlist.h",
+        "kernel/policy/app_profile.c",
+        "kernel/policy/uid_policy.c",
+        "kernel/policy/uid_policy.h",
+        "kernel/runtime/ksud_boot.h",
+        "kernel/runtime/ksud_integration.c",
+        "kernel/selinux/selinux.c",
+        "kernel/supercall/dispatch.c",
+        "kernel/supercall/internal.h",
+        "kernel/supercall/perm.c",
+        "kernel/supercall/supercall.c",
+        "kernel/tools/code_generation/preinit_runner/preinit_runner.mk",
+        "kernel/tools/ddk_compatible.mk",
+        "kernel/tools/static_export_check.mk"
       ],
-      "local_version": 4609,
+      "local_version": 4646,
       "ref": "refs/heads/main",
-      "tag": "v4.2.0-rc3",
-      "uapi": 6,
+      "tag": "v1.0.0",
+      "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35309"
+      "version": "35346"
     },
     "susfs": {
       "ahead": 1,
-      "base": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
-      "commit": "8a27905a91c279c853b843da93a29bc068829ade",
-      "integrated_commit": "bb2250359bcc27908f7e09e0d4968aebe11c1a0d",
+      "base": "8a27905a91c279c853b843da93a29bc068829ade",
+      "commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
+      "integrated_commit": "8a27905a91c279c853b843da93a29bc068829ade",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
       "url": "https://gitlab.com/simonpunk/susfs4ksu.git",
