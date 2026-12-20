@@ -21,10 +21,10 @@ The currently validated target platform is:
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
-* **BakaSU:** **35309** / `963810b7`
-* **UAPI:** **6**
+* **BakaSU:** **35346** / `477ae3f9`
+* **UAPI:** **7**
 * **SUSFS:** **2.4.0**
-* **NoMount:** **23**
+* **NoMount:** **24**
 <!-- /veux:auto -->
 * **KHush:** built-in (in-tree, all six lineages)
 * **Module-load-filter:** excluded
@@ -48,12 +48,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|Target|Validation|
 |-|-|-:|-:|-:|-|-|
-|**5.4.274**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35309 / `963810b7`|6|2.4.0|23|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.274**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35346 / `477ae3f9`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -66,8 +66,8 @@ All six current builds — **BakaSU 35309 / UAPI 6 / SUSFS 2.4.0 / NoMount 23**,
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->
-* BakaSU 35309 integration checks
-* UAPI 6 checks
+* BakaSU 35346 integration checks
+* UAPI 7 checks
 * SUSFS 2.4.0 integration checks
 <!-- /veux:auto -->
 
