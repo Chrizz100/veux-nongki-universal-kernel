@@ -1,4 +1,4 @@
-name: VEUX R13 CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU (Version aus BAKASU_REV abgeleitet), SUSFS 2.4.0, NoMount 2.4.0
+name: VEUX CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaSU (Version aus BAKASU_REV abgeleitet), SUSFS 2.4.0, NoMount 2.4.0
 
 'on':
   workflow_dispatch:
@@ -856,7 +856,7 @@ jobs:
       - name: Gebauten Kernel hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Kernel-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-${{ env.KERNEL_LABEL }}-Kernel-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/artefakt/
           if-no-files-found: error
           retention-days: 7
@@ -1056,7 +1056,7 @@ jobs:
         run: |
           set -euo pipefail
           exec > >(tee "$LOGS/ak3.log") 2>&1
-          zip_name=VEUX_R13_${KERNEL_LABEL}_AK3.zip
+          zip_name=VEUX_${KERNEL_LABEL}_AK3.zip
           python3 -I - "$BOOT/eingabe/Image" "$BOOT/werkzeuge" "$BOOT/ausgabe/boot.img" \
             "$BOOT/ausgabe/$zip_name" <<'PY'
           """Baut ein AnyKernel3-ZIP (nur Boot-Partition) für den VEUX-R13-Kernel.
@@ -1235,7 +1235,7 @@ jobs:
           (cd "$BOOT/ausgabe" && sha256sum boot.img "$zip_name" > SHA256SUMS)
           if [ "${{ matrix.variant }}" = "fgp" ]; then FGP_STATUS="${FGETPRIORITY_REV:0:7} (built-in)"; else FGP_STATUS="nicht enthalten"; fi
           cat > "$BOOT/ausgabe/LIESMICH.txt" <<'TXT'
-          VEUX R13 CASS 5.4.274 (Variante @@VARIANT@@) - Kernel-Beschriftung
+          VEUX CASS 5.4.274 (Variante @@VARIANT@@) - Kernel-Beschriftung
           @@LABEL@@
 
           Kernel:        5.4.274-qgki (ARM64)
@@ -1270,7 +1270,7 @@ jobs:
       - name: boot.img und AK3 hochladen
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Boot-AK3-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-${{ env.KERNEL_LABEL }}-Boot-AK3-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/boot/ausgabe/
           if-no-files-found: error
           retention-days: 14
@@ -1279,7 +1279,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: VEUX-R13-${{ env.KERNEL_LABEL }}-Bauprotokolle-${{ github.run_id }}-${{ github.run_attempt }}
+          name: VEUX-${{ env.KERNEL_LABEL }}-Bauprotokolle-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/veux-r13/nachweise/
           if-no-files-found: warn
           retention-days: 14
