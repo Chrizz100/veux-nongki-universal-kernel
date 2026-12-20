@@ -480,14 +480,17 @@ long khush_ctl_exec(const char *cmdline, char *out, size_t cap)
     }
 
     if (khush_strcmp(cmd, "ino") == 0) {
-        uint32_t dev = 0, owner = 0, iso_only = 0;
+        uint32_t dev = 0, owner = 0, iso_only = 0, gen = 0;
         uint64_t ino = 0;
         p = parse_u32(p, &dev);
         if (p) p = parse_u64(p, &ino);
-        if (!p) { set_reply(out, cap, "err: ino <dev> <ino> [owner] [iso_only]"); return -1; }
+        if (!p) { set_reply(out, cap, "err: ino <dev> <ino> [owner] [iso_only] [gen]"); return -1; }
         const char *p2 = parse_u32(p, &owner);
-        if (p2) (void)parse_u32(p2, &iso_only);
-        int rc = khush_policy_ino_add_ex(dev, ino, owner, iso_only != 0U);
+        if (p2) {
+            const char *p3 = parse_u32(p2, &iso_only);
+            if (p3) (void)parse_u32(p3, &gen);
+        }
+        int rc = khush_policy_ino_add_gen(dev, ino, gen, owner, iso_only != 0U);
         set_reply(out, cap, rc == 0 ? "ok" : "err: ino");
         return rc;
     }

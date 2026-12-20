@@ -35,7 +35,9 @@ struct khush_vfs_calib {
     int ready;
     int off_file_path;
     int off_file_inode;
+    int off_dentry_inode;
     int off_inode_ino;
+    int off_inode_gen;
     int off_inode_sb;
     int off_sb_dev;
 };
@@ -181,14 +183,15 @@ static inline void khush_detect_kver_common(struct khush_kver_info *kv,
     if (maj > 6U || (maj == 6U && min >= 8U))  kv->kver_68 = 1;
 }
 
-static inline int khush_read_inode_dev_ino(const struct khush_vfs_calib *cal,
-                                           khush_copy_from_kernel_nf_t cfk,
-                                           uint64_t ino_ptr,
-                                           uint32_t *dev_out, uint64_t *ino_out)
+static inline int khush_read_inode_dev_ino_gen(const struct khush_vfs_calib *cal,
+                                               khush_copy_from_kernel_nf_t cfk,
+                                               uint64_t ino_ptr,
+                                               uint32_t *dev_out, uint64_t *ino_out,
+                                               uint32_t *gen_out)
 {
     if (!cal || !cal->ready || !cfk || !khush_is_valid_kptr(ino_ptr)) return 0;
     uint64_t ino = 0, sb_ptr = 0;
-    uint32_t dev = 0;
+    uint32_t dev = 0, gen = 0;
     if (ino_out &&
         khush_ro_call_cfk(cfk, &ino, (const void *)(uintptr_t)(ino_ptr + (uint64_t)cal->off_inode_ino), 8U) != 0)
         return 0;
@@ -197,9 +200,22 @@ static inline int khush_read_inode_dev_ino(const struct khush_vfs_calib *cal,
         return 0;
     if (khush_ro_call_cfk(cfk, &dev, (const void *)(uintptr_t)(sb_ptr + (uint64_t)cal->off_sb_dev), 4U) != 0)
         return 0;
+    if (gen_out && cal->off_inode_gen >= 0) {
+        if (khush_ro_call_cfk(cfk, &gen, (const void *)(uintptr_t)(ino_ptr + (uint64_t)cal->off_inode_gen), 4U) != 0)
+            gen = 0U;
+    }
     if (dev_out) *dev_out = dev;
     if (ino_out) *ino_out = ino;
+    if (gen_out) *gen_out = gen;
     return 1;
+}
+
+static inline int khush_read_inode_dev_ino(const struct khush_vfs_calib *cal,
+                                           khush_copy_from_kernel_nf_t cfk,
+                                           uint64_t ino_ptr,
+                                           uint32_t *dev_out, uint64_t *ino_out)
+{
+    return khush_read_inode_dev_ino_gen(cal, cfk, ino_ptr, dev_out, ino_out, NULL);
 }
 
 static inline int khush_read_file_dev(const struct khush_vfs_calib *cal,
@@ -214,6 +230,48 @@ static inline int khush_read_file_dev(const struct khush_vfs_calib *cal,
         !khush_is_valid_kptr(ino_ptr))
         return 0;
     return khush_read_inode_dev_ino(cal, cfk, ino_ptr, dev_out, NULL);
+}
+
+static inline int khush_rt_path_match(uint32_t uid, uint32_t wflags, uint64_t path_ptr,
+                                      const struct khush_vfs_calib *cal,
+                                      khush_copy_from_kernel_nf_t cfk,
+                                      khush_d_path_fn_t d_path_fn)
+{
+    if (!khush_is_valid_kptr(path_ptr) || !cfk) return 0;
+    uint64_t pair[2];
+    if (khush_ro_call_cfk(cfk, pair, (const void *)(uintptr_t)path_ptr, sizeof(pair)) != 0 ||
+        !khush_is_valid_kptr(pair[0]) || !khush_is_valid_kptr(pair[1]))
+        return 0;
+
+    if (khush_gate_open(KHUSH_GATE_VFS_INO) && cal && cal->ready &&
+        cal->off_dentry_inode >= 0 && g_khush.hidden_ino_count > 0) {
+        uint64_t ino_ptr = 0;
+        if (khush_ro_call_cfk(cfk, &ino_ptr,
+                              (const void *)(uintptr_t)(pair[1] + (uint64_t)cal->off_dentry_inode), 8U) == 0 &&
+            khush_is_valid_kptr(ino_ptr)) {
+            uint32_t dev = 0, gen = 0;
+            uint64_t ino = 0;
+            if (khush_read_inode_dev_ino_gen(cal, cfk, ino_ptr, &dev, &ino, &gen) &&
+                khush_is_hidden_ino_gen_for(uid, wflags, dev, ino, gen)) {
+                __sync_fetch_and_add(&g_khush.stats.ino_filtered, 1);
+                KHUSH_TRACE(KHUSH_TEV_INO, KHUSH_TACT_HIDE, uid, dev, (uint32_t)ino, NULL, 0U);
+                return 1;
+            }
+        }
+    }
+
+    if (khush_gate_open(KHUSH_GATE_VFS_PATH) && d_path_fn) {
+        char pbuf[512];
+        char *res = khush_rt_call_d_path(d_path_fn, (const void *)(uintptr_t)path_ptr,
+                                         pbuf, (int)sizeof(pbuf));
+        if (res && !khush_is_err_ptr(res) && res >= pbuf && res < pbuf + sizeof(pbuf) &&
+            khush_match_resolved_path_for(uid, wflags, res)) {
+            __sync_fetch_and_add(&g_khush.stats.vfs_filtered, 1);
+            KHUSH_TRACE(KHUSH_TEV_VFS, KHUSH_TACT_HIDE, uid, wflags, 0U, res, 0U);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 static inline int khush_rt_cwalk_match(uint32_t uid, uint32_t wflags, uint64_t nd_ptr,
@@ -250,10 +308,10 @@ static inline int khush_rt_inoperm_match(uint32_t uid, uint64_t arg0, uint64_t a
                  (kv->init_user_ns && arg0 == kv->init_user_ns) ||
                  (kv->nop_mnt_idmap && arg0 == kv->nop_mnt_idmap);
     uint64_t ino_ptr = has_ns ? arg1 : arg0;
-    uint32_t dev = 0;
+    uint32_t dev = 0, gen = 0;
     uint64_t ino = 0;
-    if (!khush_read_inode_dev_ino(cal, cfk, ino_ptr, &dev, &ino)) return 0;
-    if (khush_is_hidden_ino_for(uid, wflags, dev, ino)) {
+    if (!khush_read_inode_dev_ino_gen(cal, cfk, ino_ptr, &dev, &ino, &gen)) return 0;
+    if (khush_is_hidden_ino_gen_for(uid, wflags, dev, ino, gen)) {
         __sync_fetch_and_add(&g_khush.stats.ino_filtered, 1);
         KHUSH_TRACE(KHUSH_TEV_INO, KHUSH_TACT_HIDE, uid, dev, (uint32_t)ino, NULL, 0U);
         return 1;
@@ -306,14 +364,14 @@ khush_calib2_verify_dentry_pair(khush_copy_from_kernel_nf_t cfk,
     uint8_t b1[128], b2[128];
     if (khush_ro_call_cfk(cfk, b1, (const void *)(uintptr_t)d1, sizeof(b1)) != 0 ||
         khush_ro_call_cfk(cfk, b2, (const void *)(uintptr_t)d2, sizeof(b2)) != 0)
-        return 0;
+        return -1;
     for (int o = 0x10; o + 8 <= (int)sizeof(b1); o += 8) {
         uint64_t v1 = 0, v2 = 0;
         khush_memcpy(&v1, b1 + o, 8U);
         khush_memcpy(&v2, b2 + o, 8U);
-        if (v1 == i1 && v2 == i2) return 1;
+        if (v1 == i1 && v2 == i2) return o;
     }
-    return 0;
+    return -1;
 }
 
 static __attribute__((__noinline__, __unused__)) int
@@ -378,7 +436,7 @@ khush_calib2_find_path(khush_copy_from_kernel_nf_t cfk,
                        khush_d_path_fn_t d_path_fn,
                        const void *f1, const void *f2,
                        uint64_t i1_ptr, uint64_t i2_ptr,
-                       int prefer_68)
+                       int prefer_68, int *off_di_out)
 {
     static const int offs_new[15] = {
         0x40, 0x48, 0x38, 0x50, 0x58, 0x60, 0x68, 0x70, 0x78,
@@ -399,14 +457,15 @@ khush_calib2_find_path(khush_copy_from_kernel_nf_t cfk,
         if (!khush_is_valid_kptr(p1[0]) || !khush_is_valid_kptr(p1[1]) ||
             !khush_is_valid_kptr(p2[0]) || !khush_is_valid_kptr(p2[1]))
             continue;
-        if (!khush_calib2_verify_dentry_pair(cfk, p1[1], i1_ptr, p2[1], i2_ptr))
-            continue;
+        int off_di = khush_calib2_verify_dentry_pair(cfk, p1[1], i1_ptr, p2[1], i2_ptr);
+        if (off_di < 0) continue;
         char b1[256], b2[256];
         char *r1 = khush_rt_call_d_path(d_path_fn, (const uint8_t *)f1 + off, b1, (int)sizeof(b1));
         char *r2 = khush_rt_call_d_path(d_path_fn, (const uint8_t *)f2 + off, b2, (int)sizeof(b2));
         if (r1 && !khush_is_err_ptr(r1) && r1[0] == '/' &&
             r2 && !khush_is_err_ptr(r2) && r2[0] == '/' &&
             khush_strcmp(r1, r2) != 0) {
+            if (off_di_out) *off_di_out = off_di;
             return off;
         }
     }
@@ -443,12 +502,16 @@ khush_run_calib2(const char *argstr,
 
     struct khush_vfs_calib tmp;
     khush_bzero(&tmp, sizeof(tmp));
+    tmp.off_dentry_inode = -1;
+    tmp.off_inode_gen    = -1;
     uint64_t i1_ptr = 0, i2_ptr = 0;
     int ok = 0;
     if (khush_calib2_find_inode(cfk, f1, f2, dev1, ino1, dev2, ino2, &tmp, &i1_ptr, &i2_ptr)) {
-        int fp = khush_calib2_find_path(cfk, d_path_fn, f1, f2, i1_ptr, i2_ptr, prefer_68);
+        int off_di = -1;
+        int fp = khush_calib2_find_path(cfk, d_path_fn, f1, f2, i1_ptr, i2_ptr, prefer_68, &off_di);
         if (fp >= 0) {
-            tmp.off_file_path = fp;
+            tmp.off_file_path    = fp;
+            tmp.off_dentry_inode = off_di;
             tmp.ready = 1;
             *cal = tmp;
             g_khush.ino_calib_ok = 1;

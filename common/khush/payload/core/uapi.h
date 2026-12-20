@@ -49,6 +49,24 @@
 #define KHUSH_PRIO_USER           2
 #define KHUSH_IOPRIO_WHO_USER     3
 
+#define KHUSH_CTL_MAGIC1          0x4B485331U
+#define KHUSH_CTL_MAGIC2          0x4B485332U
+
+struct khush_ctl_req {
+    uint64_t cmd_ptr;
+    uint64_t out_ptr;
+    uint32_t out_len;
+    uint32_t reserved;
+};
+
+struct khush_linux_dirent64 {
+    uint64_t d_ino;
+    int64_t  d_off;
+    uint16_t d_reclen;
+    uint8_t  d_type;
+    char     d_name[];
+};
+
 struct khush_binder_write_read {
     uint64_t write_size;
     uint64_t write_consumed;
@@ -106,5 +124,6 @@ _Static_assert(sizeof(struct khush_binder_write_read32) == 24, "binder_write_rea
 _Static_assert(sizeof(struct khush_binder_tx_data) == 64, "binder_transaction_data size");
 _Static_assert(sizeof(struct khush_binder_tx_data32) == 40, "binder_transaction_data32 size");
 _Static_assert(sizeof(struct khush_flat_binder_obj) == 24, "flat_binder_object size");
+_Static_assert(sizeof(struct khush_ctl_req) == 24, "khush_ctl_req size");
 
 #endif

@@ -11,7 +11,7 @@
 #endif
 #include "uapi.h"
 
-#define KHUSH_VERSION             "0.1"
+#define KHUSH_VERSION             "0.2-beta.1"
 
 #define KHUSH_MAX_WATCHED_UIDS    64
 #define KHUSH_MAX_HIDDEN_PKGS     128
@@ -137,7 +137,9 @@ struct khush_hidden_path {
 struct khush_hidden_ino {
     uint64_t ino;
     uint32_t dev;
+    uint32_t gen;  /* inode->i_generation; 0 = wildcard (FUSE/sdcardfs/tmpfs/uncalibrated) */
     uint32_t meta; /* bit31=used, bit30=iso_only, bits[19:0]=owner_appid (0=any) */
+    uint32_t pad;
 };
 
 struct khush_policy_bank {
@@ -272,8 +274,8 @@ struct khush_state {
 
     khush_lock_t lock;
     volatile int binder_active; /* bit0=binder_ioctl bit1=kbuf_tx */
-    volatile int vfs_mode;      /* bit0=complete_walk bit1=inode_permission */
-    volatile int dents_active;
+    volatile int vfs_mode;      /* bit0=path_syscalls/complete_walk bit1=vfs_getattr+vfs_open/inode_permission */
+    volatile int dents_active;  /* bit0=getdents64/iterate_dir+filldir64 */
     volatile int prio_mask;     /* bit0=getpriority bit1=ioprio_get bit2=setpriority bit3=ioprio_set */
     volatile int writev_active;
     volatile int intent_ext_flags;
@@ -458,6 +460,8 @@ int      khush_policy_allow_add(const char *pkg, uint32_t app_id);
 int      khush_policy_iso_add(const char *pkg);
 int      khush_policy_hidepath_add(const char *path);
 int      khush_policy_hidepath_del(const char *path);
+int      khush_policy_ino_add_gen(uint32_t dev, uint64_t ino, uint32_t gen,
+                                  uint32_t owner_appid, int iso_only);
 int      khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, int iso_only);
 int      khush_policy_ino_add(uint32_t dev, uint64_t ino);
 void     khush_policy_ino_clear(void);
@@ -483,6 +487,8 @@ int      khush_is_pkg_hidden_for_u8(uint32_t wflags, uint64_t self_key,
 int      khush_is_authority_hidden_for_u16(uint32_t wflags, uint64_t self_key,
                                            const uint16_t *u16, uint32_t len);
 int      khush_is_uid_hidden_for(uint32_t caller_uid, uint32_t wflags, uint32_t target_uid);
+int      khush_is_hidden_ino_gen_for(uint32_t caller_uid, uint32_t wflags,
+                                     uint32_t dev, uint64_t ino, uint32_t gen);
 int      khush_is_hidden_ino_for(uint32_t caller_uid, uint32_t wflags, uint32_t dev, uint64_t ino);
 int      khush_iso_pool_contains_key(const struct khush_policy_bank *b, uint64_t key);
 int      khush_allow_contains_key(const struct khush_policy_bank *b, uint64_t key);
@@ -500,6 +506,9 @@ int      khush_tid_set_dir_scope(uint32_t tid, const char *abs_dir_path, uint32_
 void     khush_tid_clear_dir_scope(uint32_t tid);
 int      khush_should_hide_filldir(uint32_t uid, uint32_t tid, uint64_t entry_ino,
                                    const char *name, int namlen);
+int      khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
+                                   const char *abs_dir_path, uint32_t dir_dev,
+                                   void *ubuf, size_t nread, size_t *new_len_out);
 int      khush_match_scoped_dirent_for(uint32_t uid, uint32_t wflags, uint64_t self_key,
                                        uint8_t dir_scope, uint8_t dir_is_sdcard,
                                        const char *dir_path, const char *d_name, int namlen);

@@ -178,7 +178,8 @@ bool khush_vfs_should_hide_inode(const struct inode *inode)
     uint32_t wflags = khush_get_watch_flags(uid);
     if ((wflags & KHUSH_FLAG_VFS_STAT) == 0U) return false;
 
-    if (khush_is_hidden_ino_for(uid, wflags, (uint32_t)inode->i_sb->s_dev, (uint64_t)inode->i_ino)) {
+    if (khush_is_hidden_ino_gen_for(uid, wflags, (uint32_t)inode->i_sb->s_dev,
+                                    (uint64_t)inode->i_ino, (uint32_t)inode->i_generation)) {
         __sync_fetch_and_add(&g_khush.stats.ino_filtered, 1);
         return true;
     }

@@ -655,7 +655,8 @@ int khush_policy_hidepath_del(const char *raw_path)
     return edit_bank_finish(dst, f, -1);
 }
 
-int khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, int iso_only)
+int khush_policy_ino_add_gen(uint32_t dev, uint64_t ino, uint32_t gen,
+                             uint32_t owner_appid, int iso_only)
 {
     if (dev == 0U || ino == 0ULL) return -1;
     uint32_t owner = owner_appid ? (khush_uid_to_appid(owner_appid) & KHUSH_INO_OWNER_MASK) : 0U;
@@ -672,6 +673,7 @@ int khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, in
         if ((e->meta & KHUSH_INO_USED_BIT) == 0U) {
             e->dev = dev;
             e->ino = ino;
+            e->gen = gen;
             e->meta = meta;
             b->hidden_ino_count++;
             b->ino_dev_bloom64 |= khush_bloom_bit32(dev);
@@ -681,6 +683,7 @@ int khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, in
         if (e->dev == dev && e->ino == ino) {
             /* Explicit hide (iso_only=0) overrides an earlier iso_only entry. */
             if (!iso_only) e->meta = KHUSH_INO_USED_BIT;
+            if (gen != 0U) e->gen = gen;
             rc = 0;
             break;
         }
@@ -688,9 +691,14 @@ int khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, in
     return edit_bank_finish(dst, f, rc);
 }
 
+int khush_policy_ino_add_ex(uint32_t dev, uint64_t ino, uint32_t owner_appid, int iso_only)
+{
+    return khush_policy_ino_add_gen(dev, ino, 0U, owner_appid, iso_only);
+}
+
 int khush_policy_ino_add(uint32_t dev, uint64_t ino)
 {
-    return khush_policy_ino_add_ex(dev, ino, 0U, 0);
+    return khush_policy_ino_add_gen(dev, ino, 0U, 0U, 0);
 }
 
 void khush_policy_ino_clear(void)
@@ -704,7 +712,8 @@ void khush_policy_ino_clear(void)
     (void)edit_bank_finish(dst, f, 0);
 }
 
-int khush_is_hidden_ino_for(uint32_t caller_uid, uint32_t wflags, uint32_t dev, uint64_t ino)
+int khush_is_hidden_ino_gen_for(uint32_t caller_uid, uint32_t wflags,
+                                uint32_t dev, uint64_t ino, uint32_t gen)
 {
     if (__builtin_expect(dev == 0U || ino == 0ULL, 0)) return 0;
     uint32_t bidx = khush_policy_bank_acquire();
@@ -717,6 +726,7 @@ int khush_is_hidden_ino_for(uint32_t caller_uid, uint32_t wflags, uint32_t dev, 
             const struct khush_hidden_ino *e = &b->hidden_inos[(slot + p) & mask];
             if ((e->meta & KHUSH_INO_USED_BIT) == 0U) break;
             if (e->dev == dev && e->ino == ino) {
+                if (e->gen != 0U && gen != 0U && e->gen != gen) break;
                 if ((e->meta & KHUSH_INO_ISO_ONLY_BIT) == 0U) {
                     hit = 1;
                 } else if (wflags & KHUSH_FLAG_ALLOWLIST) {
@@ -732,6 +742,11 @@ int khush_is_hidden_ino_for(uint32_t caller_uid, uint32_t wflags, uint32_t dev, 
     }
     khush_policy_bank_release(bidx);
     return hit;
+}
+
+int khush_is_hidden_ino_for(uint32_t caller_uid, uint32_t wflags, uint32_t dev, uint64_t ino)
+{
+    return khush_is_hidden_ino_gen_for(caller_uid, wflags, dev, ino, 0U);
 }
 
 int khush_is_hidden_ino(uint32_t dev, uint64_t ino)
@@ -1431,6 +1446,122 @@ int khush_should_hide_filldir(uint32_t uid, uint32_t tid, uint64_t entry_ino,
         return 1;
     }
     return 0;
+}
+
+int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
+                              const char *abs_dir_path, uint32_t dir_dev,
+                              void *ubuf, size_t nread, size_t *new_len_out)
+{
+    if (!ubuf || !new_len_out || nread < 20U || !abs_dir_path || abs_dir_path[0] != '/')
+        return 0;
+
+    char canon[256];
+    size_t clen = khush_canonicalize_path(abs_dir_path, canon, sizeof(canon));
+    if (clen == 0U) return 0;
+
+    uint8_t is_sd = 0;
+    uint8_t scope = khush_classify_dir_path(canon, &is_sd);
+    int dev_may_match = 0;
+
+    uint32_t bidx = khush_policy_bank_acquire();
+    const struct khush_policy_bank *b = &g_khush.banks[bidx];
+    int has_iso = (wflags & KHUSH_FLAG_ALLOWLIST) != 0U;
+    if (!has_iso && b->hidden_count == 0 && b->hidden_path_count == 0 && b->hidden_ino_count == 0) {
+        khush_policy_bank_release(bidx);
+        return 0;
+    }
+    if (scope == KHUSH_DIR_SCOPE_NONE && b->hidden_path_count > 0) {
+        int seen = 0, total = b->hidden_path_count;
+        for (int i = 0; i < KHUSH_MAX_HIDDEN_PATHS && seen < total; i++) {
+            const struct khush_hidden_path *hp = &b->hidden_paths[i];
+            if (!hp->used) continue;
+            seen++;
+            if (hp->is_sdcard) continue;
+            if (hp->parent_len == (uint16_t)clen &&
+                khush_prefix_ieq(hp->path, canon, clen)) {
+                scope = KHUSH_DIR_SCOPE_PATH_PARENT;
+                break;
+            }
+        }
+    }
+    dev_may_match = (dir_dev != 0U && b->hidden_ino_count > 0 &&
+                     (b->ino_dev_bloom64 & khush_bloom_bit32(dir_dev)) != 0ULL);
+    khush_policy_bank_release(bidx);
+
+    if (scope == KHUSH_DIR_SCOPE_NONE && !dev_may_match) return 0;
+
+    const char *store_dir = canon;
+    if (is_sd) {
+        const char *rel = khush_sdcard_rel(canon);
+        store_dir = rel ? rel : "";
+    }
+
+    uint8_t ent[512];
+    size_t rpos = 0U, wpos = 0U;
+    uint64_t hidden_cnt = 0ULL;
+    const size_t name_off = offsetof(struct khush_linux_dirent64, d_name);
+
+    while (rpos + name_off + 1U <= nread) {
+        uint8_t hdr[20];
+        if (khush_os_copy_from_user(hdr, (const uint8_t *)ubuf + rpos, sizeof(hdr)) != 0)
+            return 0;
+        uint64_t d_ino = 0ULL;
+        uint16_t reclen = 0U;
+        khush_memcpy(&d_ino, hdr, 8U);
+        khush_memcpy(&reclen, hdr + 16U, 2U);
+        if (reclen < name_off + 1U || (size_t)reclen > sizeof(ent) ||
+            (size_t)reclen > nread - rpos) {
+            break;
+        }
+        if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos, reclen) != 0)
+            return 0;
+
+        size_t max_n = (size_t)reclen - name_off;
+        size_t namlen = 0U;
+        while (namlen < max_n && ent[name_off + namlen] != '\0') namlen++;
+        const char *dname = (const char *)(ent + name_off);
+
+        int hide = 0;
+        if (dev_may_match && d_ino != 0ULL &&
+            khush_is_hidden_ino_for(uid, wflags, dir_dev, d_ino)) {
+            hide = 1;
+        } else if (scope != KHUSH_DIR_SCOPE_NONE && namlen > 0U &&
+                   khush_match_scoped_dirent_for(uid, wflags, self_key, scope, is_sd,
+                                                 store_dir, dname, (int)namlen)) {
+            hide = 1;
+        }
+
+        if (hide) {
+            hidden_cnt++;
+            KHUSH_TRACE(KHUSH_TEV_DENTS, KHUSH_TACT_HIDE, uid, dir_dev, (uint32_t)d_ino,
+                        dname, namlen);
+        } else {
+            if (wpos != rpos &&
+                khush_os_copy_to_user((uint8_t *)ubuf + wpos, ent, reclen) != 0) {
+                return 0;
+            }
+            wpos += reclen;
+        }
+        rpos += reclen;
+    }
+
+    if (hidden_cnt == 0ULL) return 0;
+    if (rpos < nread) {
+        size_t tail = nread - rpos;
+        size_t copied = 0U;
+        while (copied < tail) {
+            size_t chunk = tail - copied;
+            if (chunk > sizeof(ent)) chunk = sizeof(ent);
+            if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos + copied, chunk) != 0 ||
+                khush_os_copy_to_user((uint8_t *)ubuf + wpos + copied, ent, chunk) != 0)
+                return 0;
+            copied += chunk;
+        }
+        wpos += tail;
+    }
+    __sync_fetch_and_add(&g_khush.stats.dents_filtered, hidden_cnt);
+    *new_len_out = wpos;
+    return 1;
 }
 
 void khush_arm_log_suppress(uint32_t uid)
