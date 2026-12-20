@@ -238,7 +238,7 @@ jobs:
           test "$(sha256sum "$BASE_DIR/include/linux/susfs_def.h" | awk '{print $1}')" = "$EXPECTED_P12_SUSFS_DEF_SHA256"
           echo 'OUTER_SOURCE_RECONSTRUCTION=PASS' | tee "$AUDIT_DIR/02-outer-source.txt"
 
-      - name: Construct exact P14R1 ReSukiSU 35157 subtree
+      - name: Construct exact P14R1 BakaSU 35157 subtree
         shell: bash
         run: |
           set -euo pipefail

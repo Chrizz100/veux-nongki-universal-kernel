@@ -887,7 +887,7 @@ jobs:
           echo "SUSFS_INTEGRATOR_PIN=PASS" | tee "$AUDIT_DIR/11-susfs-integrator-pin.txt"
           echo "SUSFS_INTEGRATOR_SHA256=$actual" >> "$AUDIT_DIR/11-susfs-integrator-pin.txt"
 
-      - name: Fetch exact ReSukiSU 35157 donor and SUSFS pins
+      - name: Fetch exact BakaSU 35157 donor and SUSFS pins
         shell: bash
         run: |
           set -euo pipefail
@@ -969,7 +969,7 @@ jobs:
             echo "SUSFS_VERSION=$SUSFS_EXPECTED_VERSION"
           } | tee "$AUDIT_DIR/12-component-pins.txt"
 
-      - name: Apply fail-closed ReSukiSU 35157 plus SUSFS integration
+      - name: Apply fail-closed BakaSU 35157 plus SUSFS integration
         shell: bash
         run: |
           set -euo pipefail
@@ -1088,7 +1088,7 @@ jobs:
             echo "TOOLCHAIN_ARCHIVE_SHA256=$(sha256sum "$ARCHIVE" | awk '{print $1}')"
           } | tee "$AUDIT_DIR/14-toolchain.txt"
 
-      - name: Configure and compile VEUX 5.4.293 ReSukiSU 35157 plus SUSFS
+      - name: Configure and compile VEUX 5.4.293 BakaSU 35157 plus SUSFS
         shell: bash
         run: |
           set -euo pipefail

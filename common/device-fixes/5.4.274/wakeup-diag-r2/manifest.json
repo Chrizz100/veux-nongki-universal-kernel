@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "wakeup-diag-r2",
   "kernel": "5.4.274",
-  "recipe_blob": "332c0336df56fd0c46945a5c9a016f90c9b7dd43",
+  "recipe_blob": "1cc5f24a5df1d57171e418805dec2bfee0304abc",
   "vendor_url": "https://raw.githubusercontent.com/dereference23/kernel_xiaomi_sm6375/",
   "vendor_commit": "b2b7a3bbc36d120ee523ebc8d68e0f13a97df632",
   "android_common_commit": "250657e3e4fa0189d0ebf710093551ba4a1ea9c1",

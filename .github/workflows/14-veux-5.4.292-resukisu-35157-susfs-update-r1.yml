@@ -89,7 +89,7 @@ jobs:
             echo 'V5_LINEAGE_PIN=PASS'
           } | tee "$AUDIT_DIR/01-v5-lineage-pin.txt"
 
-      - name: Verify exact ReSukiSU 35154 to 35157 update delta and RCU fix
+      - name: Verify exact BakaSU 35154 to 35157 update delta and RCU fix
         shell: bash
         run: |
           set -euo pipefail
@@ -263,7 +263,7 @@ jobs:
             echo 'R1_LINEAGE_TRANSFORM=PASS'
           } | tee "$AUDIT_DIR/03-r1-lineage-transform.txt"
 
-      - name: Compile 5.4.292 with ReSukiSU 35157 and pinned SUSFS 2.3.0
+      - name: Compile 5.4.292 with BakaSU 35157 and pinned SUSFS 2.3.0
         shell: bash
         run: |
           set -euo pipefail

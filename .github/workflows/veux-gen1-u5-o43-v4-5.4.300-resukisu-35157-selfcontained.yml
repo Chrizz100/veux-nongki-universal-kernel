@@ -252,7 +252,7 @@ jobs:
             echo "RESTORE_KIT_SHA256=$RESTORE_KIT_SHA256"
           } | tee "$AUDIT_DIR/02-outer-source.txt"
 
-      - name: Construct exact P14R1 ReSukiSU 35157 subtree
+      - name: Construct exact P14R1 BakaSU 35157 subtree
         shell: bash
         run: |
           set -euo pipefail

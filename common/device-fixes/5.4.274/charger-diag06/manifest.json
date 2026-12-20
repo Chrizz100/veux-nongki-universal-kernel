@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "charger-diag06",
   "kernel": "5.4.274",
-  "recipe_blob": "332c0336df56fd0c46945a5c9a016f90c9b7dd43",
+  "recipe_blob": "1cc5f24a5df1d57171e418805dec2bfee0304abc",
   "reference_run": "36615353847",
   "files": [
     {

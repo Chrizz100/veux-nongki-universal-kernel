@@ -1455,7 +1455,7 @@
     }
   },
   "kernel": "5.4.293",
-  "recipe_blob": "25a7a1c3d51194e26cfd929f85a81045dbdfac7b",
+  "recipe_blob": "0c8a9dc8327f11dec80b8d6991ea5467d9ed1374",
   "targets": {
     "nomount": {
       "ahead": 94,
