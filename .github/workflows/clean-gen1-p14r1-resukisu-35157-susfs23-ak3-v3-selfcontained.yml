@@ -277,7 +277,7 @@ jobs:
             echo "P12_FROZEN_HASHES=PASS"
           } | tee "$AUDIT_DIR/02-source.txt"
 
-      - name: Authenticate ReSukiSU 35154 to 35157 delta and construct target subtree
+      - name: Authenticate BakaSU 35154 to 35157 delta and construct target subtree
         shell: bash
         run: |
           set -euo pipefail

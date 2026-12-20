@@ -11,7 +11,7 @@ import veux_update_engine as e
 import veux_current_components as current
 
 CONTRACT = 'common/contracts/VEUX_STABILIZATION_R1.json'
-CONTRACT_SHA256 = 'beac632f05bad919de40ba71a3c40f2d448a4518cce9db27e6c3397f3469b832'
+CONTRACT_SHA256 = 'c34ea2d28e60fbab1ba471eca1ad1ec1144d0d58a91694baa52b3840d9b5afdc'
 REFERENCE = 'common/diagnostics/veux-stabilization-r1/REFERENCE_RESULT.json'
 
 

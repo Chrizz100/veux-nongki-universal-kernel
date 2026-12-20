@@ -10,7 +10,7 @@ import veux_update_engine as e
 
 KERNEL = '5.4.274'
 PAYLOAD = 'common/device-fixes/5.4.274/wakeup-diag-r2'
-MANIFEST_SHA256 = '0c5f866e396692cced831f6e1551a50dccb2ef018ffaff9811be89fc567f245b'
+MANIFEST_SHA256 = 'bc5e56a1330308bf5e25a5336822fc704c65f8a704205fe13b40d2d7b41f18f2'
 ABI_SYMBOLS = ('wakeup_reason_init', 'last_resume_reason_show', 'last_suspend_time_show')
 
 
