@@ -41,6 +41,10 @@ on:
         description: "Kernel-API-Backports fuer BakaSU (cyberc3dr) anwenden"
         type: boolean
         default: true
+      with_prio_hook:
+        description: "KHush prio-Hook (getpriority/setpriority/ioprio = fgetpriority-Ersatz). false = schlanke Variante ohne prio-Hiding"
+        type: boolean
+        default: true
       stock_boot_url:
         description: "Optional: eigener Link zu boot.img oder ROM-Zip (leer = offizielles MIUI V14.0.9.0.TKFEUXM)"
         required: false
@@ -67,7 +71,7 @@ env:
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
   # Variantenkennung fuer Dateinamen (Bootloop-Eingrenzung)
-  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}
+  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}_kh-${{ inputs.with_prio_hook && 'prio' || 'noprio' }}
   # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
   # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
   # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
@@ -527,32 +531,37 @@ jobs:
           bash backport_patches.sh
 
       # ---------------------------------------------------------------
-      - name: fgetpriority fest einbinden (built-in, getpriority-Hiding)
+      - name: KHush einbinden (in-tree, 4.14-Port; ersetzt fgetpriority)
         if: ${{ !inputs.minimal }}
         working-directory: kernel
+        env:
+          KHUSH_PRIO: ${{ inputs.with_prio_hook && '1' || '0' }}
         run: |
           set -e
-          # getpriority()-Hiding (backslashxx/aerath-stuff), fest in den Kernel
-          # statt als loses Modul. So entsteht kein /data/adb/modules/fgetpriority
-          # -Ordner, den eine Root-Erkennung scannen koennte - wie bei veux.
-          FGP_REV=3a08277de65daf31cac7f1ce76cf648e1e9a86cb
-          git init -q ../fgetpriority
-          git -C ../fgetpriority remote add origin https://github.com/aerath-stuff/fgetpriority.git
-          git -C ../fgetpriority fetch -q --filter=blob:none --no-tags origin "$FGP_REV"
-          git -C ../fgetpriority checkout -q --detach "$FGP_REV"
-          test "$(git -C ../fgetpriority rev-parse HEAD)" = "$FGP_REV"
-          mkdir -p drivers/fgetpriority
-          cp ../fgetpriority/kernel/{Kconfig,Makefile,main.c,kernel.h,arch.h,arm64_branch_patch.h,routine.h,routine_kp.c,routine_raw.c} drivers/fgetpriority/
+          # KHush (RabehX/KHush) in-tree: kernel-level App-/Ordner-Hiding ueber
+          # Binder+VFS. Ersetzt fgetpriority (dessen getpriority-Hiding uebernimmt
+          # KHush ueber den prio-Hook mit, steuerbar per with_prio_hook).
+          # Laeuft NACH SUSFS/BakaSU (gleiche Position wie zuvor fgetpriority):
+          # die KHush-Anker treffen andere Zeilen als die SUSFS-Hooks (verifiziert).
+          git clone --depth=1 https://github.com/RabehX/KHush.git ../khush
+          cp ../khush/patches/include/linux/khush.h include/linux/khush.h
+          mkdir -p drivers/khush
+          cp -r ../khush/core ../khush/patches/Kconfig ../khush/patches/Makefile \
+                ../khush/patches/khush_intree.c drivers/khush/
           # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
-          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig \
-            || sed -i '/^endmenu/i source "drivers/fgetpriority/Kconfig"' drivers/Kconfig
-          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile \
-            || printf '\n# fgetpriority (getpriority hiding)\nobj-$(CONFIG_FGETPRIORITY) += fgetpriority/\n' >> drivers/Makefile
-          test -f drivers/fgetpriority/main.c
-          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig
-          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile
+          grep -q 'drivers/khush/Kconfig' drivers/Kconfig \
+            || sed -i '/^endmenu/i source "drivers/khush/Kconfig"' drivers/Kconfig
+          grep -q 'CONFIG_KHUSH' drivers/Makefile \
+            || printf '\n# KHush (app/folder hiding)\nobj-$(CONFIG_KHUSH) += khush/\n' >> drivers/Makefile
+          # Hook-Punkte in 7 Kerneldateien setzen. Fail-loud: ein nicht passender
+          # Anker bricht den Build hier ab und nennt die Stelle im Log.
+          # KHUSH_PRIO steuert die getpriority/setpriority/ioprio-Hooks.
+          python3 "$GITHUB_WORKSPACE/.github/scripts/khush_intree_hooks.py" .
+          test -f drivers/khush/khush_intree.c
+          grep -q 'drivers/khush/Kconfig' drivers/Kconfig
+          grep -q 'CONFIG_KHUSH' drivers/Makefile
           git add -A
-          git commit -qm "drivers: fgetpriority built-in (getpriority-Hiding)"
+          git commit -qm "drivers: KHush in-tree (Binder+VFS hiding, 4.14-Port; ersetzt fgetpriority)"
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
@@ -717,7 +726,7 @@ jobs:
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
             echo "CONFIG_MI_EXCEPTION_LOG=y"
-            echo "CONFIG_FGETPRIORITY=y"
+            echo "CONFIG_KHUSH=y"
             if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
             # Bau-Identitaet: Release-Suffix kommt ausschliesslich aus
             # .scmversion (Stock-Suffix), nicht aus CONFIG_LOCALVERSION/-perf
