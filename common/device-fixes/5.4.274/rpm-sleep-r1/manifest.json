@@ -13,7 +13,7 @@
   "id": "rpm-sleep-r1",
   "kernel": "5.4.274",
   "patch": "0001-rpm-preserve-unsent-sleep-requests.patch",
-  "recipe_blob": "7599e13e10d5ea8ce9e1984076d23a40d7f438ab",
+  "recipe_blob": "332c0336df56fd0c46945a5c9a016f90c9b7dd43",
   "schema": 1,
   "source": "drivers/rpmsg/rpm-smd.c",
   "test": "test_rpm_sleep.py"
