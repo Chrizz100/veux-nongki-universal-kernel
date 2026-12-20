@@ -274,6 +274,9 @@ jobs:
           target_version="$((30700 + target_count))"
           test "$target_version" = "$EXPECTED_KSU_VERSION"
           test "$(git -C "$RESUKISU_UPSTREAM" rev-parse --short=8 "$RESUKISU_TARGET")" = '3d1185d8'
+          # BakaSU hat v4.2.0-rc2/rc3 upstream geloescht; Tag lokal am gepinnten
+          # Commit wiederherstellen, damit describe wieder v4.2.0-rc2 liefert.
+          git -C "$RESUKISU_UPSTREAM" tag -f v4.2.0-rc2 "$RESUKISU_TARGET"
           test "$(git -C "$RESUKISU_UPSTREAM" describe --abbrev=0 --tags "$RESUKISU_TARGET")" = 'v4.2.0-rc2'
           git -C "$RESUKISU_UPSTREAM" show "$RESUKISU_TARGET:uapi/supercall.h" | grep -Eq "KERNEL_SU_UAPI_VERSION = ${EXPECTED_KSU_UAPI};"
 

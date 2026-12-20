@@ -9,7 +9,7 @@ import veux_update_engine as e
 
 KERNEL = '5.4.274'
 PAYLOAD = 'common/device-fixes/5.4.274/rpm-sleep-r1'
-MANIFEST_SHA256 = 'e530b5df0fc78f90a867dd2e15fb85f4a63cb2a4f4f287d67ba1e35e976645d7'
+MANIFEST_SHA256 = '5d24adb0524d787207b7eed4d003b6dd94ce908d8115049894dfd3cc6ddacf30'
 
 
 def regular(root, name):
