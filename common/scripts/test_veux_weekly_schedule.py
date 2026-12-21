@@ -12,6 +12,7 @@ import veux_upstream_news as news
 ROOT = Path(__file__).resolve().parents[2]
 V4 = (ROOT / ".github/workflows/veux-all-in-one-updater-v4.yml").read_text()
 BOT = (ROOT / ".github/workflows/VEUX_V4_Daily_Upstream_Candidate_R4.yml").read_text()
+KHUSH = (ROOT / ".github/workflows/KHUSH_AUTO_TRACKER.yml").read_text()
 
 
 def targets(**moved):
@@ -149,6 +150,11 @@ class WorkflowWiringTests(unittest.TestCase):
         group = re.compile(r"concurrency:\n(?:  #.*\n)?  group: (\S+)\n  cancel-in-progress: (\w+)")
         self.assertEqual(group.search(V4).groups(), group.search(BOT).groups())
         self.assertEqual(group.search(BOT).group(2), "false")
+
+    def test_the_khush_tracker_shares_the_same_lock(self):
+        # KHush commits to main and feeds the V4 device release; it once blocked a V4 promotion.
+        group = re.compile(r"concurrency:\n(?:  #.*\n)?  group: (\S+)\n  cancel-in-progress: (\w+)")
+        self.assertEqual(group.search(KHUSH).groups(), group.search(V4).groups())
 
     def test_the_bot_still_runs_daily(self):
         self.assertEqual(len(re.findall(r"cron: '[^']+'", BOT)), 1)
