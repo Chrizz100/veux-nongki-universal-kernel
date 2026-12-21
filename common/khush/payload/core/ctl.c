@@ -413,6 +413,14 @@ long khush_ctl_exec(const char *cmdline, char *out, size_t cap)
         return 0;
     }
 
+    if (khush_strcmp(cmd, "uri_flat") == 0) {
+        uint32_t v = 1;
+        if (!parse_u32(p, &v)) { set_reply(out, cap, "err: uri_flat <0|1>"); return -1; }
+        g_khush.intent_uri_flat = v ? 1 : 0;
+        set_reply(out, cap, "ok");
+        return 0;
+    }
+
     if (khush_strcmp(cmd, "counts") == 0) {
         uint32_t v[6] = { 0, 0, 0, 0, 0, 0 };
         int n = 0;

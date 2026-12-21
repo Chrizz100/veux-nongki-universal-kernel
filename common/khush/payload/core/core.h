@@ -11,7 +11,7 @@
 #endif
 #include "uapi.h"
 
-#define KHUSH_VERSION             "0.2-beta.1"
+#define KHUSH_VERSION             "0.2-beta.3"
 
 #define KHUSH_MAX_WATCHED_UIDS    64
 #define KHUSH_MAX_HIDDEN_PKGS     128
@@ -216,10 +216,12 @@ struct khush_exc_fix {
 };
 
 struct khush_patch_slot {
+    uint64_t user_buf;
     uint32_t tid;
     uint32_t tx_data_size;
     uint8_t  in_use;
     uint8_t  patch_count;
+    uint8_t  user_restore;
     struct khush_kbuf_patch patches[KHUSH_MAX_KBUF_PATCHES];
 };
 
@@ -257,7 +259,8 @@ struct khush_ioctl_ctx {
     const void *bwr_uaddr;
     uint64_t    orig_read_consumed;
     uint32_t    tid;
-    uint32_t    is_compat;
+    uint16_t    is_compat;
+    uint16_t    is_rust;
 };
 
 struct khush_state {
@@ -279,6 +282,7 @@ struct khush_state {
     volatile int prio_mask;     /* bit0=getpriority bit1=ioprio_get bit2=setpriority bit3=ioprio_set */
     volatile int writev_active;
     volatile int intent_ext_flags;
+    volatile int intent_uri_flat;
     volatile int ino_calib_ok;
     volatile int task_calib_ok;
     int          tx_staging;
@@ -530,6 +534,8 @@ int      khush_binder_tid_has_patches(uint32_t tid);
 void     khush_binder_clear_kbuf_patches(uint32_t tid);
 void     khush_binder_apply_kbuf_patches(uint32_t tid, void *alloc, void *buffer,
                                          uint64_t buf_off, uint64_t bytes);
+int      khush_binder_on_ioctl_enter_ex(uint32_t uid, uint32_t tid, const void *bwr_uaddr,
+                                        int is_compat, int is_rust, struct khush_ioctl_ctx *ctx);
 int      khush_binder_on_ioctl_enter(uint32_t uid, uint32_t tid, const void *bwr_uaddr,
                                      int is_compat, struct khush_ioctl_ctx *ctx);
 void     khush_binder_on_ioctl_exit(uint32_t uid, const struct khush_ioctl_ctx *ctx);

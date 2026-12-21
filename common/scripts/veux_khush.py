@@ -16,7 +16,7 @@ from pathlib import Path
 
 import veux_update_engine as e
 
-KHUSH_REV = "f1877db2b16b9c5cd7f4030e3230fdf20e8ae558"
+KHUSH_REV = "47505c6b4379f378010c7fb511a5ca08ac1e7f10"
 PAYLOAD = "common/khush/payload"
 KERNELS = {"5.4.274", "5.4.292", "5.4.293", "5.4.300", "5.4.301", "5.4.302"}  # alle V4-Linien
 

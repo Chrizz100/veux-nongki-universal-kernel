@@ -244,9 +244,10 @@ static inline int khush_u_skip_uri_part(uint64_t base, uint32_t total, uint32_t 
     return 0;
 }
 
-static inline int khush_parcel_parse_intent_user(uint64_t base, uint32_t data_size,
-                                                 uint32_t off, int has_ext_flags,
-                                                 struct khush_intent_targets *out)
+static inline int khush_parcel_parse_intent_user_ex(uint64_t base, uint32_t data_size,
+                                                    uint32_t off, int has_ext_flags,
+                                                    int uri_flat,
+                                                    struct khush_intent_targets *out)
 {
     khush_bzero(out, sizeof(*out));
     uint32_t limit = (data_size > KHUSH_INTENT_MAX_SCAN) ? KHUSH_INTENT_MAX_SCAN : data_size;
@@ -267,11 +268,24 @@ static inline int khush_parcel_parse_intent_user(uint64_t base, uint32_t data_si
     cur += 4U;
     struct khush_str_ref tmp;
     if (uri_type >= 1U && uri_type <= 3U) {
-        if (khush_u_skip_str8(base, limit, cur, &tmp, NULL, 0) < 0) return -1;
+        char ustr[64];
+        ustr[0] = '\0';
+        int urc = khush_u_skip_str8(base, limit, cur, &tmp, ustr, sizeof(ustr));
+        if (urc < 0) return -1;
         cur = tmp.next_offset;
-        int nparts = (uri_type == 2U) ? 2 : ((uri_type == 3U) ? 4 : 0);
-        for (int p = 0; p < nparts; p++) {
-            if (khush_u_skip_uri_part(base, limit, &cur) != 0) return -1;
+        if (uri_type == 2U || uri_type == 3U) {
+            int flat = uri_flat;
+            if (!flat && urc == 0) {
+                for (uint32_t i = 0; i < sizeof(ustr) && ustr[i]; i++) {
+                    if (ustr[i] == ':' || ustr[i] == '/') { flat = 1; break; }
+                }
+            }
+            if (!flat) {
+                int nparts = (uri_type == 2U) ? 2 : 4;
+                for (int p = 0; p < nparts; p++) {
+                    if (khush_u_skip_uri_part(base, limit, &cur) != 0) return -1;
+                }
+            }
         }
     } else if (uri_type != 0U) {
         return 0;
@@ -329,11 +343,18 @@ static inline int khush_parcel_parse_intent_user(uint64_t base, uint32_t data_si
     return 0;
 }
 
+static inline int khush_parcel_parse_intent_user(uint64_t base, uint32_t data_size,
+                                                 uint32_t off, int has_ext_flags,
+                                                 struct khush_intent_targets *out)
+{
+    return khush_parcel_parse_intent_user_ex(base, data_size, off, has_ext_flags, 0, out);
+}
+
 static inline int khush_parcel_parse_intent(const uint8_t *buf, uint32_t buf_len,
                                             uint32_t off, int has_ext_flags,
                                             struct khush_intent_targets *out)
 {
-    return khush_parcel_parse_intent_user((uint64_t)(uintptr_t)buf, buf_len, off, has_ext_flags, out);
+    return khush_parcel_parse_intent_user_ex((uint64_t)(uintptr_t)buf, buf_len, off, has_ext_flags, 0, out);
 }
 
 #endif

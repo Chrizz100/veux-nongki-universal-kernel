@@ -40,6 +40,8 @@ static void patch_slot_release_locked(struct khush_tid_slot *s)
         if (g_patch_pool[ps].in_use) {
             g_patch_pool[ps].in_use = 0;
             g_patch_pool[ps].patch_count = 0;
+            g_patch_pool[ps].user_buf = 0ULL;
+            g_patch_pool[ps].user_restore = 0;
             __atomic_sub_fetch(&g_khush.armed_patch_count, 1, __ATOMIC_RELEASE);
         }
     }
@@ -51,6 +53,8 @@ static int patch_slot_alloc_locked(struct khush_tid_slot *s, uint32_t tid)
     int ps = (int)s->patch_slot;
     if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use &&
         g_patch_pool[ps].tid == tid) {
+        g_patch_pool[ps].user_buf = 0ULL;
+        g_patch_pool[ps].user_restore = 0;
         return ps;
     }
     patch_slot_release_locked(s);
@@ -59,6 +63,8 @@ static int patch_slot_alloc_locked(struct khush_tid_slot *s, uint32_t tid)
             g_patch_pool[i].in_use = 1;
             g_patch_pool[i].tid = tid;
             g_patch_pool[i].patch_count = 0;
+            g_patch_pool[i].user_buf = 0ULL;
+            g_patch_pool[i].user_restore = 0;
             s->patch_slot = (int8_t)i;
             __atomic_add_fetch(&g_khush.armed_patch_count, 1, __ATOMIC_RELEASE);
             return i;

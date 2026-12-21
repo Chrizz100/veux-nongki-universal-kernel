@@ -264,8 +264,9 @@ static void plan_handle_intent(uint32_t uid, uint32_t wflags, uint64_t self_key,
                                uint32_t dsize, uint32_t arg0_off, struct tx_plan *pl)
 {
     struct khush_intent_targets tgt;
-    if (khush_parcel_parse_intent_user(data_base, dsize, arg0_off,
-                                       g_khush.intent_ext_flags, &tgt) != 0)
+    if (khush_parcel_parse_intent_user_ex(data_base, dsize, arg0_off,
+                                          g_khush.intent_ext_flags,
+                                          g_khush.intent_uri_flat, &tgt) != 0)
         return;
     if (tgt.has_pkg) {
         plan_patch_utf8_raw(pl, wflags, self_key, tgt.pkg_str8.data_offset, tgt.pkg_copy,
@@ -484,6 +485,7 @@ static void plan_single_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
         }
 
         if ((wflags & KHUSH_FLAG_STRIP_BULK) == 0) return;
+        if (kind == KHUSH_TX_KIND_BULK_FLAGS && rem != 8U && rem != 12U) return;
         if (rem >= 12U && arg0_off + 8U <= scan_len) {
             uint64_t clean_f = flags_val & ~PM_STRIP_MASK;
             if (clean_f != flags_val && plan_add_patch(pl, arg0_off, &clean_f, 8U) == 0)
@@ -540,6 +542,8 @@ int khush_binder_plan_tx(uint32_t uid, uint32_t tid, const void *tr_ptr,
             struct khush_patch_slot *p = &g_patch_pool[ps];
             p->patch_count = pl.patch_count;
             p->tx_data_size = (tr->data_size > 0xFFFFFFFFULL) ? 0xFFFFFFFFU : (uint32_t)tr->data_size;
+            p->user_buf = 0ULL;
+            p->user_restore = 0;
             for (uint8_t i = 0; i < pl.patch_count; i++) {
                 khush_memcpy(&p->patches[i], &pl.patches[i], sizeof(pl.patches[i]));
             }
@@ -925,7 +929,8 @@ static void handle_slice_retriever_reply(uint32_t uid, uint32_t wflags, uint64_t
                                          int sidx, uint32_t req_idx,
                                          const struct khush_binder_tx_data *tr)
 {
-    if (sidx < 0 || sidx >= KHUSH_MAX_SLICE_SESS || !tr->data_buffer || tr->data_size < 4ULL)
+    if (sidx < 0 || sidx >= KHUSH_MAX_SLICE_SESS || !tr->data_buffer ||
+        tr->data_size < 4ULL || tr->data_size > KHUSH_REPLY_SCAN_MAX)
         return;
 
     struct khush_slice_sess ss;
@@ -934,33 +939,67 @@ static void handle_slice_retriever_reply(uint32_t uid, uint32_t wflags, uint64_t
     khush_os_unlock(&g_slice_lock, f);
     if (!ss.in_use || ss.uid != uid) return;
 
-    if (tr->data_size == 4ULL) {
+    uint32_t dsize = (uint32_t)tr->data_size;
+    uint32_t base_off = 0;
+    if (khush_skip_reply_headers(tr->data_buffer, dsize, &base_off) != 0) {
+        sanitize_reply_payload(tr->data_buffer, tr->data_size, wflags, self_key);
+        return;
+    }
+    if (dsize <= base_off + 4U) {
         slice_sess_free(sidx);
         return;
     }
 
-    uint32_t tail_zero = 1;
-    if (khush_os_copy_from_user(&tail_zero,
-            (const void *)(uintptr_t)(tr->data_buffer + tr->data_size - 4ULL), 4U) != 0 ||
-        tail_zero != 0U) {
+    uint32_t w0 = 0;
+    if (khush_u_read_u32(tr->data_buffer, dsize, base_off, &w0) != 0) {
         sanitize_reply_payload(tr->data_buffer, tr->data_size, wflags, self_key);
         return;
     }
 
-    uint32_t end_off = (uint32_t)(tr->data_size - 4ULL);
+    uint32_t start_off = base_off;
+    if (w0 == 0U) {
+        /* Android 14+ BaseParceledListSlice retriever starts with reply.writeNoException() (0). */
+        if (dsize <= base_off + 8U) {
+            slice_sess_free(sidx);
+            return;
+        }
+        uint32_t w1 = 0;
+        if (khush_u_read_u32(tr->data_buffer, dsize, base_off + 4U, &w1) != 0) {
+            sanitize_reply_payload(tr->data_buffer, tr->data_size, wflags, self_key);
+            return;
+        }
+        if (w1 == 0U) {
+            slice_sess_free(sidx);
+            return;
+        }
+        if (w1 != 1U) {
+            sanitize_reply_payload(tr->data_buffer, tr->data_size, wflags, self_key);
+            return;
+        }
+        start_off = base_off + 4U;
+    } else if (w0 != 1U) {
+        /* RemoteException / unexpected reply header: leave untouched and end session. */
+        slice_sess_free(sidx);
+        return;
+    }
+
+    uint32_t end_off = dsize;
     uint32_t new_end = end_off;
     uint32_t survived = 0;
     uint32_t removed = 0;
 
-    if (khush_excise_slice_range(tr->data_buffer, 0U, end_off, ss.slice_kind,
+    if (khush_excise_slice_range(tr->data_buffer, start_off, end_off, ss.slice_kind,
                                  wflags, self_key, &new_end, &survived, &removed) != 0) {
         sanitize_reply_payload(tr->data_buffer, tr->data_size, wflags, self_key);
         return;
     }
 
     if (removed > 0) {
-        (void)khush_ro_write_u32(tr->data_buffer + new_end, 0U);
+        if (new_end + 4U <= dsize)
+            (void)khush_ro_write_u32(tr->data_buffer + new_end, 0U);
         __sync_fetch_and_add(&g_khush.stats.slice_excised, removed);
+        KHUSH_TRACE(KHUSH_TEV_BINDER, KHUSH_TACT_EXC, uid, removed,
+                    KHUSH_RMODE_SLICE_RETRIEVER, NULL, 0U);
         f = khush_os_lock(&g_slice_lock);
         if (g_slice_sess[sidx].in_use && g_slice_sess[sidx].uid == uid) {
             g_slice_sess[sidx].excised += removed;
@@ -1142,12 +1181,239 @@ static void inspect_br_replies(uint32_t uid, const struct khush_ioctl_ctx *ctx)
     }
 }
 
-int khush_binder_on_ioctl_enter(uint32_t uid, uint32_t tid, const void *bwr_uaddr,
-                                int is_compat, struct khush_ioctl_ctx *ctx)
+__attribute__((__noinline__))
+static int rust_binder_arm_dead_target(uint32_t uid, uint32_t tid,
+                                       uint64_t target_uaddr, int is_compat)
+{
+    uint16_t sz = is_compat ? 4U : 8U;
+    uint8_t orig[8];
+    if (khush_os_copy_from_user(orig, (const void *)(uintptr_t)target_uaddr, sz) != 0)
+        return 0;
+    uint64_t dead = 0x7FFFFFFFULL;
+    if (khush_os_copy_to_user((void *)(uintptr_t)target_uaddr, &dead, sz) != 0)
+        return 0;
+
+    unsigned long f = khush_os_lock(&g_tid_lock);
+    int idx = tid_slot_get_or_alloc_locked(tid, uid);
+    int ps = patch_slot_alloc_locked(&g_tid_slots[idx], tid);
+    if (ps >= 0) {
+        struct khush_patch_slot *p = &g_patch_pool[ps];
+        p->user_buf = target_uaddr;
+        p->user_restore = 1;
+        p->patch_count = 1;
+        p->patches[0].off = 0U;
+        p->patches[0].len = sz;
+        khush_memcpy(p->patches[0].data, orig, sz);
+    }
+    khush_os_unlock(&g_tid_lock, f);
+    if (ps < 0) {
+        (void)khush_os_copy_to_user((void *)(uintptr_t)target_uaddr, orig, sz);
+        return 0;
+    }
+    return 1;
+}
+
+__attribute__((__noinline__))
+static int rust_binder_apply_user_patches(uint32_t tid, uint64_t ubuf)
+{
+    if (!ubuf) return 0;
+    uint8_t total = 0;
+    unsigned long f = khush_os_lock(&g_tid_lock);
+    int idx = tid_slot_find_locked(tid);
+    if (idx >= 0) {
+        int ps = (int)g_tid_slots[idx].patch_slot;
+        if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use &&
+            !g_patch_pool[ps].user_restore && g_patch_pool[ps].patch_count > 0) {
+            total = g_patch_pool[ps].patch_count;
+            if (total > KHUSH_MAX_KBUF_PATCHES) total = KHUSH_MAX_KBUF_PATCHES;
+        }
+    }
+    khush_os_unlock(&g_tid_lock, f);
+    if (total == 0) return 0;
+
+    uint32_t applied_mask = 0U;
+    for (uint8_t k = 0; k < total; k++) {
+        uint32_t poff = 0U;
+        uint16_t plen = 0U;
+        uint8_t pdata[KHUSH_KBUF_PATCH_MAX_LEN];
+        int valid = 0;
+
+        f = khush_os_lock(&g_tid_lock);
+        idx = tid_slot_find_locked(tid);
+        if (idx >= 0) {
+            int ps = (int)g_tid_slots[idx].patch_slot;
+            if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use &&
+                k < g_patch_pool[ps].patch_count) {
+                const struct khush_kbuf_patch *p = &g_patch_pool[ps].patches[k];
+                if (p->len > 0U && p->len <= KHUSH_KBUF_PATCH_MAX_LEN) {
+                    poff = p->off;
+                    plen = p->len;
+                    khush_memcpy(pdata, p->data, plen);
+                    valid = 1;
+                }
+            }
+        }
+        khush_os_unlock(&g_tid_lock, f);
+        if (!valid) continue;
+
+        uint8_t orig[KHUSH_KBUF_PATCH_MAX_LEN];
+        if (khush_os_copy_from_user(orig, (const void *)(uintptr_t)(ubuf + poff), plen) != 0)
+            continue;
+        if (khush_os_copy_to_user((void *)(uintptr_t)(ubuf + poff), pdata, plen) != 0)
+            continue;
+
+        f = khush_os_lock(&g_tid_lock);
+        idx = tid_slot_find_locked(tid);
+        if (idx >= 0) {
+            int ps = (int)g_tid_slots[idx].patch_slot;
+            if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use &&
+                k < g_patch_pool[ps].patch_count) {
+                khush_memcpy(g_patch_pool[ps].patches[k].data, orig, plen);
+                applied_mask |= (1U << k);
+            }
+        }
+        khush_os_unlock(&g_tid_lock, f);
+    }
+
+    int armed = 0;
+    f = khush_os_lock(&g_tid_lock);
+    idx = tid_slot_find_locked(tid);
+    if (idx >= 0) {
+        int ps = (int)g_tid_slots[idx].patch_slot;
+        if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use) {
+            struct khush_patch_slot *slot = &g_patch_pool[ps];
+            uint8_t w = 0;
+            for (uint8_t k = 0; k < total && k < slot->patch_count; k++) {
+                if ((applied_mask & (1U << k)) == 0U) continue;
+                if (w != k) khush_memcpy(&slot->patches[w], &slot->patches[k], sizeof(slot->patches[0]));
+                w++;
+            }
+            if (w > 0) {
+                slot->patch_count = w;
+                slot->user_buf = ubuf;
+                slot->user_restore = 1;
+                armed = 1;
+            } else {
+                patch_slot_release_locked(&g_tid_slots[idx]);
+            }
+        }
+    }
+    khush_os_unlock(&g_tid_lock, f);
+    return armed;
+}
+
+__attribute__((__noinline__))
+static void rust_binder_restore_writes(uint32_t tid)
+{
+    if (tid == 0U || !khush_has_armed_patches()) return;
+    for (uint8_t step = 0; step < KHUSH_MAX_KBUF_PATCHES; step++) {
+        uint64_t uaddr = 0ULL;
+        uint16_t plen = 0U;
+        uint8_t orig[KHUSH_KBUF_PATCH_MAX_LEN];
+        int found = 0;
+
+        unsigned long f = khush_os_lock(&g_tid_lock);
+        int idx = tid_slot_find_locked(tid);
+        if (idx >= 0) {
+            int ps = (int)g_tid_slots[idx].patch_slot;
+            if (ps >= 0 && ps < KHUSH_PATCH_POOL_SLOTS && g_patch_pool[ps].in_use &&
+                g_patch_pool[ps].user_restore && g_patch_pool[ps].patch_count > 0) {
+                struct khush_patch_slot *slot = &g_patch_pool[ps];
+                uint8_t last = (uint8_t)(slot->patch_count - 1U);
+                const struct khush_kbuf_patch *p = &slot->patches[last];
+                if (slot->user_buf && p->len > 0U && p->len <= KHUSH_KBUF_PATCH_MAX_LEN) {
+                    uaddr = slot->user_buf + p->off;
+                    plen = p->len;
+                    khush_memcpy(orig, p->data, plen);
+                    found = 1;
+                }
+                slot->patch_count = last;
+                if (slot->patch_count == 0) patch_slot_release_locked(&g_tid_slots[idx]);
+            }
+        }
+        khush_os_unlock(&g_tid_lock, f);
+
+        if (!found) break;
+        (void)khush_os_copy_to_user((void *)(uintptr_t)uaddr, orig, plen);
+    }
+}
+
+__attribute__((__noinline__))
+static int rust_binder_process_writes(uint32_t uid, uint32_t tid,
+                                      const struct khush_binder_write_read *bwr, int is_compat)
+{
+    if (!bwr->write_buffer || bwr->write_size <= bwr->write_consumed) return 0;
+    uint64_t avail = bwr->write_size - bwr->write_consumed;
+    uint32_t copy_len = (avail > KHUSH_READ_BUF_MAX) ? KHUSH_READ_BUF_MAX : (uint32_t)avail;
+    if (copy_len < 4U) return 0;
+
+    uint8_t wbuf[KHUSH_READ_BUF_MAX];
+    uint64_t uwbase = bwr->write_buffer + bwr->write_consumed;
+    if (khush_os_copy_from_user(wbuf, (const void *)(uintptr_t)uwbase, copy_len) != 0)
+        return 0;
+
+    int mutated = 0;
+    uint32_t pos = 0;
+    int guard = 0;
+    while (pos + 4U <= copy_len && guard++ < KHUSH_MAX_CMDS_PER_IOCTL) {
+        uint32_t bc_cmd = khush_read_u32(wbuf, pos);
+        pos += 4U;
+        if (KHUSH_IOC_TYPE(bc_cmd) != (uint32_t)'c') break;
+        uint32_t payload_sz = KHUSH_IOC_SIZE(bc_cmd);
+        if (pos + payload_sz > copy_len) break;
+
+        struct khush_binder_tx_data tr;
+        int is_tx = 0;
+        if (!is_compat &&
+            ((bc_cmd == KHUSH_BC_TRANSACTION && payload_sz == sizeof(struct khush_binder_tx_data)) ||
+             (bc_cmd == KHUSH_BC_TRANSACTION_SG && payload_sz >= sizeof(struct khush_binder_tx_data)))) {
+            khush_memcpy(&tr, wbuf + pos, sizeof(tr));
+            is_tx = 1;
+        } else if (is_compat &&
+            ((bc_cmd == KHUSH_BC_TRANSACTION32 && payload_sz == sizeof(struct khush_binder_tx_data32)) ||
+             (bc_cmd == KHUSH_BC_TRANSACTION_SG32 && payload_sz >= sizeof(struct khush_binder_tx_data32)))) {
+            struct khush_binder_tx_data32 t32;
+            khush_memcpy(&t32, wbuf + pos, sizeof(t32));
+            khush_bzero(&tr, sizeof(tr));
+            tr.target       = t32.target;
+            tr.cookie       = t32.cookie;
+            tr.code         = t32.code;
+            tr.flags        = t32.flags;
+            tr.sender_pid   = t32.sender_pid;
+            tr.sender_euid  = t32.sender_euid;
+            tr.data_size    = t32.data_size;
+            tr.offsets_size = t32.offsets_size;
+            tr.data_buffer  = t32.data_buffer;
+            tr.data_offsets = t32.data_offsets;
+            is_tx = 1;
+        }
+
+        if (is_tx) {
+            int dead_target = 0;
+            if (khush_binder_plan_tx(uid, tid, &tr, &dead_target)) {
+                if (!mutated) {
+                    if (dead_target) {
+                        mutated = rust_binder_arm_dead_target(uid, tid, uwbase + pos, is_compat);
+                    } else if (khush_binder_tid_has_patches(tid)) {
+                        mutated = rust_binder_apply_user_patches(tid, tr.data_buffer);
+                    }
+                } else {
+                    khush_binder_clear_kbuf_patches(tid);
+                }
+            }
+        }
+        pos += payload_sz;
+    }
+    return mutated;
+}
+
+int khush_binder_on_ioctl_enter_ex(uint32_t uid, uint32_t tid, const void *bwr_uaddr,
+                                   int is_compat, int is_rust, struct khush_ioctl_ctx *ctx)
 {
     khush_bzero(ctx, sizeof(*ctx));
     ctx->tid = tid;
     ctx->is_compat = is_compat ? 1U : 0U;
+    ctx->is_rust = is_rust ? 1U : 0U;
     if (__builtin_expect(!khush_gate_open(KHUSH_GATE_BINDER), 1)) return 0;
 
     uint32_t wflags = khush_get_watch_flags(uid);
@@ -1155,16 +1421,30 @@ int khush_binder_on_ioctl_enter(uint32_t uid, uint32_t tid, const void *bwr_uadd
 
     struct khush_binder_write_read bwr;
     if (read_bwr_common(bwr_uaddr, is_compat, &bwr) != 0) return 0;
-    if (!bwr.read_buffer || bwr.read_size <= bwr.read_consumed) return 0;
-    if (bwr.write_size <= bwr.write_consumed && !tid_has_pending_reply(tid)) return 0;
+
+    int rust_mut = 0;
+    if (is_rust && bwr.write_size > bwr.write_consumed)
+        rust_mut = rust_binder_process_writes(uid, tid, &bwr, is_compat);
+
+    int need_read = (bwr.read_buffer != 0ULL && bwr.read_size > bwr.read_consumed) &&
+                    ((!is_rust && bwr.write_size > bwr.write_consumed) || tid_has_pending_reply(tid));
+    if (!rust_mut && !need_read) return 0;
 
     ctx->bwr_uaddr = bwr_uaddr;
     ctx->orig_read_consumed = bwr.read_consumed;
     return 1;
 }
 
+int khush_binder_on_ioctl_enter(uint32_t uid, uint32_t tid, const void *bwr_uaddr,
+                                int is_compat, struct khush_ioctl_ctx *ctx)
+{
+    return khush_binder_on_ioctl_enter_ex(uid, tid, bwr_uaddr, is_compat, 0, ctx);
+}
+
 void khush_binder_on_ioctl_exit(uint32_t uid, const struct khush_ioctl_ctx *ctx)
 {
-    if (!ctx || !ctx->bwr_uaddr || ctx->tid == 0U) return;
+    if (!ctx || ctx->tid == 0U) return;
+    if (ctx->is_rust) rust_binder_restore_writes(ctx->tid);
+    if (!ctx->bwr_uaddr) return;
     inspect_br_replies(uid, ctx);
 }

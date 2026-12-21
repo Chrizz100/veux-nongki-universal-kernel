@@ -70,6 +70,7 @@ static inline uint64_t khush_detect_va_bits(void)
 static inline int khush_arm64_at_s1e0r(uint64_t va, uint64_t page_size, uint64_t *pa_out)
 {
 #if defined(__aarch64__)
+    if ((va & (1ULL << 55)) == 0ULL) va &= 0x00FFFFFFFFFFFFFFULL;
     uint64_t daif, par;
     __asm__ volatile(
         "mrs %0, daif\n"
@@ -84,7 +85,7 @@ static inline int khush_arm64_at_s1e0r(uint64_t va, uint64_t page_size, uint64_t
     );
     if (par & 1ULL) return -1;
     uint64_t mask = (page_size >= 4096ULL) ? (page_size - 1ULL) : 0xFFFULL;
-    uint64_t pa_base = par & 0x0000FFFFFFFFF000ULL & ~mask;
+    uint64_t pa_base = par & 0x000FFFFFFFFFF000ULL & ~mask;
     *pa_out = pa_base | (va & mask);
     return 0;
 #else
