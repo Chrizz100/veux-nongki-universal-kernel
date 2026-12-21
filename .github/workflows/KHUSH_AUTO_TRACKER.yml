@@ -9,7 +9,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: khush-auto-tracker
+  # Same lock as the V4 updater: a KHush pin committed to main during a V4 build blocks its promotion.
+  group: veux-all-in-one-publish-main
   cancel-in-progress: false
 
 jobs:
