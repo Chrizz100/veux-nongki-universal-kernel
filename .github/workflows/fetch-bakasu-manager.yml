@@ -10,7 +10,7 @@ on:
   workflow_dispatch: {}
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -76,12 +76,24 @@ jobs:
           "$BT/aapt2" dump badging "$f" | grep -E "^package:" | tee badging.txt
           code=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" badging.txt)
           "$BT/apksigner" verify --print-certs "$f" | tee certs.txt
-          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certs.txt)
+          cert=$(sed -n 's/^.*Signer.*certificate SHA-256 digest: //p' certs.txt | sort -u)
           echo "versionCode=$code (want $WANT_VERSION)  cert=$cert"
           [ "$code" = "$WANT_VERSION" ] || { echo "::error::$f has versionCode $code, want $WANT_VERSION"; ok=1; }
           [ "$cert" = "$BAKASU_CERT_SHA256" ] || { echo "::error::$f is not signed with the BakaSU key the kernel accepts"; ok=1; }
         done
         exit $ok
+
+    - name: Put the checked arm64 APK on this helper branch
+      env:
+        VERSION: ${{ steps.want.outputs.version }}
+      run: |
+        mkdir -p manager-apk
+        cp apk/*-arm64-v8a-release.apk manager-apk/
+        (cd manager-apk && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
+        git add manager-apk
+        git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+          commit -q -m "manager: official BakaSU $VERSION arm64 APK (checked: versionCode, BakaSU signing key)"
+        git push -q origin HEAD:refs/heads/fetch-bakasu-manager
 
     - name: Keep the checked APKs
       uses: actions/upload-artifact@v4
