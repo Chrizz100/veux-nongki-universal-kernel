@@ -76,10 +76,10 @@ ifdef KBUILD_EXTMOD
 include $(KSU_SRC)/tools/ddk_compatible.mk
 endif
 
-KSU_LOCAL_VERSION := 4646
-KSU_VERSION := 35346
+KSU_LOCAL_VERSION := 4648
+KSU_VERSION := 35348
 KSU_TAG_NAME := v1.0.0
-KSU_COMMIT_SHA := 477ae3f9
+KSU_COMMIT_SHA := fa2d5e6d
 KSU_BRANCH_NAME := main
 
 # call subst to process placeholders
