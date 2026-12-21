@@ -1,0 +1,91 @@
+name: Fetch BakaSU manager for the current kernel
+
+# Read-only: downloads the official "Manager-release" artifact that ReSukiSU's own
+# "Build Manager" workflow made on main for the BakaSU commit in CURRENT_BUILD.json,
+# then checks version code and signing key before keeping it as an artifact here.
+on:
+  push:
+    branches: [fetch-bakasu-manager]
+    paths: ['.github/workflows/fetch-bakasu-manager.yml']
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: ReSukiSU/ReSukiSU
+      # Baka-SU/BakaSU key accepted by the kernel (kernel/manager/manager_sign.h)
+      BAKASU_CERT_SHA256: d3469712b6214462764a1d8d3e5cbe1d6819a0b629791b9f4101867821f1df64
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Read the BakaSU commit and version of the current kernel
+      id: want
+      run: |
+        python3 - <<'PY' >> "$GITHUB_OUTPUT"
+        import json
+        t = json.load(open('common/contracts/CURRENT_BUILD.json'))['targets']['resukisu']
+        print('commit=' + t['commit'])
+        print('version=' + str(t['version']))
+        print('uapi=' + str(t['uapi']))
+        PY
+        cat "$GITHUB_OUTPUT"
+
+    - name: Find ReSukiSU's Build Manager run on main for that commit
+      id: run
+      env:
+        WANT: ${{ steps.want.outputs.commit }}
+      run: |
+        gh run list -R "$UPSTREAM" --workflow build-manager.yml --branch main -L 30 \
+          --json databaseId,headSha,event,status,conclusion,displayTitle,createdAt \
+          > runs.json
+        python3 - <<'PY'
+        import json, os
+        want = os.environ['WANT']
+        runs = json.load(open('runs.json'))
+        for r in runs:
+            mark = '  <== kernel commit' if r['headSha'] == want else ''
+            print(f"{r['databaseId']} {r['createdAt']} {r['event']:<17} {r['status']}/{r['conclusion'] or '-':<9} {r['headSha'][:8]} {r['displayTitle'][:60]}{mark}")
+        hit = [r for r in runs if r['headSha'] == want and r['event'] == 'push' and r['conclusion'] == 'success']
+        if not hit:
+            raise SystemExit('NO successful main push run of Build Manager for ' + want)
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+            out.write(f"id={hit[0]['databaseId']}\n")
+        PY
+
+    - name: Download the official Manager-release artifact
+      run: |
+        gh run download "${{ steps.run.outputs.id }}" -R "$UPSTREAM" -n Manager-release -D apk
+        find apk -type f -printf '%s\t%p\n'
+
+    - name: Check version code and signing key
+      env:
+        WANT_VERSION: ${{ steps.want.outputs.version }}
+      run: |
+        BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+        ok=0
+        for f in apk/*.apk; do
+          echo "== $f"
+          sha256sum "$f"
+          "$BT/aapt2" dump badging "$f" | grep -E "^package:" | tee badging.txt
+          code=$(sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p" badging.txt)
+          "$BT/apksigner" verify --print-certs "$f" | tee certs.txt
+          cert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' certs.txt)
+          echo "versionCode=$code (want $WANT_VERSION)  cert=$cert"
+          [ "$code" = "$WANT_VERSION" ] || { echo "::error::$f has versionCode $code, want $WANT_VERSION"; ok=1; }
+          [ "$cert" = "$BAKASU_CERT_SHA256" ] || { echo "::error::$f is not signed with the BakaSU key the kernel accepts"; ok=1; }
+        done
+        exit $ok
+
+    - name: Keep the checked APKs
+      uses: actions/upload-artifact@v4
+      with:
+        name: BakaSU-Manager-${{ steps.want.outputs.version }}
+        path: apk/*.apk
+        retention-days: 14
