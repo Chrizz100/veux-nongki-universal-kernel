@@ -21,7 +21,7 @@ The currently validated target platform is:
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
-* **BakaSU:** **35348** / `fa2d5e6d`
+* **BakaSU:** **35351** / `4ccbfff0`
 * **UAPI:** **7**
 * **SUSFS:** **2.4.0**
 * **NoMount:** **24**
@@ -48,12 +48,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|Target|Validation|
 |-|-|-:|-:|-:|-|-|
-|**5.4.274**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35348 / `fa2d5e6d`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.274**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -66,7 +66,7 @@ All six current builds — **BakaSU 35309 / UAPI 6 / SUSFS 2.4.0 / NoMount 23**,
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->
-* BakaSU 35348 integration checks
+* BakaSU 35351 integration checks
 * UAPI 7 checks
 * SUSFS 2.4.0 integration checks
 <!-- /veux:auto -->
