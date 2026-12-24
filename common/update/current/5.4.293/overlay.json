@@ -13,7 +13,7 @@
     ".resukisu/kernel/Kbuild": {
       "after": {
         "mode": 420,
-        "sha256": "5088080abb1ec00942353229cd3b7cbb39b802c18fd67d81fa13bd5f7e998cc4"
+        "sha256": "a3c6cd84a40c1657973b4954bc1f7b2fbe8cc33ff4f74ff38db588b3d56d1f58"
       },
       "before": {
         "mode": 420,
@@ -1470,19 +1470,17 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 2,
-      "base": "477ae3f9dd6bc028ec8892e6367ae123d3b00604",
-      "commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
-      "integrated_commit": "477ae3f9dd6bc028ec8892e6367ae123d3b00604",
-      "kernel_paths_changed": [
-        "kernel/Kbuild"
-      ],
-      "local_version": 4648,
+      "ahead": 3,
+      "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "commit": "4ccbfff022d30158990098e915066f10dc273534",
+      "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "kernel_paths_changed": [],
+      "local_version": 4651,
       "ref": "refs/heads/main",
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35348"
+      "version": "35351"
     },
     "susfs": {
       "ahead": 0,
