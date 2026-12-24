@@ -1,12 +1,12 @@
 {
-  "base_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+  "base_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
   "device_pass_inferred": false,
   "golden_preserved": true,
   "integration_directory": "common/update/current",
   "lineages": {
     "5.4.274": {
-      "artifact_name": "Kernel_5.4.274_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.274_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.274-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.274-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "config_audit": {
         "actual_config_sha256": "d2a4baba2453699cc39e50874adb1fcd3c71cdcb35e5e9b5345fa310592fcb64",
@@ -227,9 +227,20 @@
         "source_recipe_blob": "1cc5f24a5df1d57171e418805dec2bfee0304abc"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.274",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 34966016,
       "image_sha256": "181458b9abf5632c74f560fb141c33e470116c529e9ed24537024b05c2482690",
-      "integration_overlay_sha256": "d825bec3a37adfbebaeb0dd68fde3d32535a43305aeac2a414189cb8de8cd6af",
+      "integration_overlay_sha256": "d50e7a3a171685e89531bae7db3c626acf51d25bd6628fbfead7301daa4972ea",
       "kernel": "5.4.274",
       "kernelrelease": "5.4.274-qgki-g82179e362f33",
       "khush_fixes": [
@@ -240,9 +251,9 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.274_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "8b7a36abfdd185faee1ef364d03474266dd6e6829dab9739220d3236b7f4ca68",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.274-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "05976bd22712f76c84177be52a18f8536042dc49e75b8c69fcd8d6f1d19896d8",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [
         {
           "device": false,
@@ -270,7 +281,7 @@
       ],
       "static_boot": true,
       "static_boot_sha256": "4d70a367542c16a1b2a80dbac98d79830d51dcbaa537ef804a3032c25dc0ac09",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -285,10 +296,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -308,6 +319,7 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [
         {
           "device_pass_inferred": false,
@@ -335,8 +347,8 @@
       "warnings": 1
     },
     "5.4.292": {
-      "artifact_name": "Kernel_5.4.292_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.292_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.292-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.292-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -349,9 +361,20 @@
         "source_recipe_blob": "caa8837ab3e7d35727947acbcde8e4965bc65eea"
       },
       "dtb_sha256": "51e74d728f6a344738d29a5afd7221c9caf7d81d135de27f9843fd379e278e25",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.292",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 34189824,
-      "image_sha256": "e25678ffc0f09f9d9944c55158724c3908c815dd4e478d9458756c2eabe1ce86",
-      "integration_overlay_sha256": "963f9b28e3011b0006824bc2fe2fb3d7d1c5353e58e41aa1d90944124f732321",
+      "image_sha256": "10ce599cc7b7ac2413089039b3c5796a79b231f7d9beed8326d189fd0093f916",
+      "integration_overlay_sha256": "770415230e043459803113c3b25f63d7afdbd97d82ae20e788cde3b7c0b7ab62",
       "kernel": "5.4.292",
       "kernelrelease": "5.4.292-veid-veux",
       "khush_fixes": [
@@ -362,14 +385,14 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.292_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "e6519477feac9884ea7683e08a87dbd9028b92953d2a069fcd0da0ce34decfe6",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.292-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "320e1b666623ee71e14d02e93899fc93edc315574c7c6ea3a63765d52279be82",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "3f7c552a8dc2f6544a24e2b6ca19078af32ec3b2b65e9ab54cdb295283bde38a",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "static_boot_sha256": "26ffc2a011217bf4d074ff8c8197b58d7710e4dbccf43a5a6c563b9a0b3e7265",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -384,10 +407,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -407,13 +430,14 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [],
       "wakeup_linked_symbols": [],
       "warnings": 9
     },
     "5.4.293": {
-      "artifact_name": "Kernel_5.4.293_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.293_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.293-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.293-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -426,9 +450,20 @@
         "source_recipe_blob": "0c8a9dc8327f11dec80b8d6991ea5467d9ed1374"
       },
       "dtb_sha256": "51e74d728f6a344738d29a5afd7221c9caf7d81d135de27f9843fd379e278e25",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.293",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 34189824,
-      "image_sha256": "8b2f080536ca3d8fb7d78a3f68ad662696cc10942a891307a758215df72d89b7",
-      "integration_overlay_sha256": "faa7e5de35502d4e085b5655bdfacf4b2a6ac221258759c51f862ef54517a9e0",
+      "image_sha256": "beda46882cd36a2515c7d3f8d793e0ead6011075ea5f9a91628cd2419deec6ad",
+      "integration_overlay_sha256": "25b62ed9abc6254719a793c17472dceab8093778801244745f3b963be1875f6b",
       "kernel": "5.4.293",
       "kernelrelease": "5.4.293-veid-veux",
       "khush_fixes": [
@@ -439,14 +474,14 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.293_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "091d1aa493d1ccacf9b928fc864bf41dea10afd26e29754c799317b1e875fbc7",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.293-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "cdacb1113ab6f6786b79d25bd51b7edf6a3c2aacf1c858b35ca3b8094a67b66a",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
-      "static_boot_sha256": "d6e82604fe7633eb8289d6dcd4d45a2ba65c6e2703b514e269f5f03da2842039",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "static_boot_sha256": "35dbffd1136d5e2ce383e7781c306ea8dd63e502b98284f8ebd9fdfe5ba2fc2e",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -461,10 +496,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -484,13 +519,14 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [],
       "wakeup_linked_symbols": [],
       "warnings": 9
     },
     "5.4.300": {
-      "artifact_name": "Kernel_5.4.300_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.300_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.300-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.300-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -502,9 +538,20 @@
         "source_recipe_blob": "42a360d1c0ffa0536d3ac0c67c0c7faa2e806b39"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.300",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 30108160,
       "image_sha256": "7288b29701ec6534d2494afbf0233820a1a5b5f502c876c3d465d2474326907f",
-      "integration_overlay_sha256": "7cf69c9c5e968870199367a23b4287f46a8ee23f70e7dd616b71a9214a4ed94a",
+      "integration_overlay_sha256": "4382c991f1114289979a76f3b9bf21f43719d335e5dac86af24933f0ff2d083c",
       "kernel": "5.4.300",
       "kernelrelease": "5.4.300-qgki-g82179e362f33",
       "khush_fixes": [
@@ -515,14 +562,14 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.300_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "c84162e6be0842abfa07d20af5751c70311daace36c96611bc10457a76bb9ecd",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.300-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "ae0e1f0ec9091be83572d0a9876a9fcafedc6fd92b55d5ca2ae2cfb5c619d714",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
       "static_boot_sha256": "5ab92c46b7bd4b76efb1652ce4a11c3b9e5162c7adb150e33833cb0c41aa5e92",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -537,10 +584,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -560,13 +607,14 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [],
       "wakeup_linked_symbols": [],
       "warnings": 2
     },
     "5.4.301": {
-      "artifact_name": "Kernel_5.4.301_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.301_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.301-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.301-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -578,9 +626,20 @@
         "source_recipe_blob": "7af3bbda6274d55f1477f4bb535cfb959daa435c"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.301",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 30108160,
       "image_sha256": "3d99cfc46bc5607665a3e82783a5fdc8f27800fb7232cfc772b1aaaafeb35d1a",
-      "integration_overlay_sha256": "dba79c733000c55b616fe6bd0b228761cf7952f4c0cb4b67c83f40c7b84ab082",
+      "integration_overlay_sha256": "ef58b4ba3a567e2d5c8758f6aee561936056db277cd0e29bcc04d3694f2e7324",
       "kernel": "5.4.301",
       "kernelrelease": "5.4.301-qgki-g82179e362f33",
       "khush_fixes": [
@@ -591,14 +650,14 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.301_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "3587c37ae91a8262816c02b4cc38659d2e245118892083280c92d7da249e087d",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.301-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "f3fc8eca99b59a3daf5c06cb4b01b80b2857fcd7f61a903d8eb73d1908161161",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
       "static_boot_sha256": "1bc4845628107a31e6f855ac5fc9a17dc815095c2965f081c06e53c883fe1e87",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -613,10 +672,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -636,13 +695,14 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [],
       "wakeup_linked_symbols": [],
       "warnings": 3
     },
     "5.4.302": {
-      "artifact_name": "Kernel_5.4.302_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24",
-      "boot_file": "Kernel_5.4.302_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_boot.img",
+      "artifact_name": "VEUX_5.4.302-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority",
+      "boot_file": "VEUX_5.4.302-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_boot.img",
       "compile": true,
       "device": false,
       "device_fixes": [],
@@ -654,9 +714,20 @@
         "source_recipe_blob": "366cb6a96e334a8135122547b2895b93f11787fc"
       },
       "dtb_sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37",
+      "fgetpriority": {
+        "build": {
+          "config": "absent",
+          "image_marker": false
+        },
+        "source": {
+          "id": "fgetpriority-absent",
+          "kernel": "5.4.302",
+          "variant": "nofgp"
+        }
+      },
       "image_bytes": 30108160,
       "image_sha256": "ffe1824ce8371eed470345055ca13b4c8edcd3457331a96b55369a7cf5838b1f",
-      "integration_overlay_sha256": "99bb4fa62b49d978f6ea563f8ae6f4213d6f8c27ee78eebb867af511c2c4e3af",
+      "integration_overlay_sha256": "25b6a31ef44b884d9915cc5543bf72166e11aecde3c97729bc55badc5dfce77f",
       "kernel": "5.4.302",
       "kernelrelease": "5.4.302-qgki-g82179e362f33",
       "khush_fixes": [
@@ -667,14 +738,14 @@
         }
       ],
       "package": true,
-      "package_file": "Kernel_5.4.302_ReSukiSU_35351_SUSFS_2.4.0_NoMount_24_AnyKernel.zip",
-      "package_sha256": "634da42d820e9ef9fff140883368093c7e1831fc940fb780528010cc6e7c7241",
-      "repository_sha": "693ea79984db9de0e04cc3607d9eb081fc0e850c",
+      "package_file": "VEUX_5.4.302-BakaSU35351-SUSFS2.4.0-NoMount24-KHush0.2-beta.3-Nofgetpriority_AnyKernel.zip",
+      "package_sha256": "132172079460b6183bd58e309b88835ec6995d3438963e025671be1225129a9a",
+      "repository_sha": "4df71b40b1997ca3f6ba04869475d8aec6d6d9e7",
       "rpm24_fixes": [],
       "rpm_fixes": [],
       "static_boot": true,
       "static_boot_sha256": "5c8a4da893078fd92d65b79d37559fabb42bedd7b54a1aa0b7721aee282aa0d7",
-      "target_manifest_sha256": "05c7ba7f4dc898240425bf3799b7b4447c01f90ac026dfe628082fc8f46303ee",
+      "target_manifest_sha256": "0c4ab05206d4c9375c5983a2e8d960ea984d48b057e0708e23145fc1b3eb8d75",
       "targets": {
         "nomount": {
           "ahead": 0,
@@ -689,10 +760,10 @@
           "version_kind": "base-version-dynamic-commit-count"
         },
         "resukisu": {
-          "ahead": 3,
-          "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "ahead": 0,
+          "base": "4ccbfff022d30158990098e915066f10dc273534",
           "commit": "4ccbfff022d30158990098e915066f10dc273534",
-          "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+          "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
           "kernel_paths_changed": [],
           "local_version": 4651,
           "ref": "refs/heads/main",
@@ -712,13 +783,14 @@
           "version": "2.4.0"
         }
       },
+      "variant": "nofgp",
       "wakeup_fixes": [],
       "wakeup_linked_symbols": [],
       "warnings": 3
     }
   },
   "repository_mutation": true,
-  "run_id": "51535801028",
+  "run_id": "51581484946",
   "source_directory": "third_party/current",
   "source_sha256": {
     "nomount/LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
@@ -934,10 +1006,10 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 3,
-      "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "ahead": 0,
+      "base": "4ccbfff022d30158990098e915066f10dc273534",
       "commit": "4ccbfff022d30158990098e915066f10dc273534",
-      "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
       "kernel_paths_changed": [],
       "local_version": 4651,
       "ref": "refs/heads/main",

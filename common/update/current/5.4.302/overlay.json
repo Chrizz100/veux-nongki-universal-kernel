@@ -1517,10 +1517,10 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 3,
-      "base": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "ahead": 0,
+      "base": "4ccbfff022d30158990098e915066f10dc273534",
       "commit": "4ccbfff022d30158990098e915066f10dc273534",
-      "integrated_commit": "fa2d5e6d9b12ad1afea5e3c36463aca3ef6b42cd",
+      "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
       "kernel_paths_changed": [],
       "local_version": 4651,
       "ref": "refs/heads/main",
