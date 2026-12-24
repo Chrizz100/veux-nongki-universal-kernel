@@ -527,6 +527,101 @@ def install_failure_sources(device):
     device.preserve_device_diagnostics = preserve_and_keep
 
 
+KHUSH_CORE = "common/khush/payload/core/core.h"
+
+
+def khush_version():
+    """KHUSH_VERSION of the pinned KHush payload that every V4 kernel carries."""
+    found = re.findall(r'^#define KHUSH_VERSION\s+"([^"]+)"', (REPO / KHUSH_CORE).read_text(), re.M)
+    require(len(found) == 1, "KHush payload has no single KHUSH_VERSION")
+    return found[0]
+
+
+def release_name(label, components, variant):
+    """VEUX_<kernel>-BakaSU<v>-SUSFS<v>-NoMount<v>-KHush<v>-fgetPriority<rev7>|Nofgetpriority"""
+    import veux_fgetpriority as fgp
+    require(variant in fgp.VARIANTS, "unknown variant: " + str(variant))
+    fgp_part = "fgetPriority" + fgp.short() if variant == "fgp" else "Nofgetpriority"
+    values = [label, components["resukisu"]["version"], components["susfs"]["version"],
+              components["nomount"]["version"], khush_version()]
+    for value in values:
+        require(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", str(value)), "unsafe release version")
+    return (f"VEUX_{values[0]}-BakaSU{values[1]}-SUSFS{values[2]}-NoMount{values[3]}"
+            f"-KHush{values[4]}-{fgp_part}")
+
+
+def install_variant(device, variant):
+    """Build one of the two variants: nofgp (promoted) or fgp (plus fgetpriority, published only).
+
+    Both get the VEUX release name with KHush and fgetpriority state and integrate the upstreams
+    afresh (no repository replay). The fgp variant puts the
+    pinned fgetpriority into the tree right before compiling (after KHush, whose hooks it uses as
+    anchors) and gets room for fgetpriority's own compiler warnings; warnings elsewhere keep the
+    lineage's exact limit. Every result records and checks the fgetpriority state of its Image.
+    """
+    import veux_fgetpriority as fgp
+    import veux_release as release
+    import veux_update_engine as engine
+    require(variant in fgp.VARIANTS, "unknown variant: " + str(variant))
+    release.identity = lambda label, components: release_name(label, components, variant)
+    # Always integrate the resolved upstreams afresh. The repository replay restores only the snapshot
+    # roots (fs/, include/, the BakaSU tree); BakaSU's edits elsewhere (kernel/sys.c) are not in it, so a
+    # replayed tree does not compile. Fresh integration is what every promoted build used anyway.
+    release.replay_current = lambda src, label, targets: False
+    original_config = engine.config
+    limits = {label: row["warning_limit"] for label, row in original_config()["lineages"].items()}
+    if variant == "fgp":
+        def config_with_room():
+            cfg = original_config()
+            for row in cfg["lineages"].values():
+                row["warning_limit"] += fgp.WARNING_ALLOWANCE
+            return cfg
+        engine.config = config_with_room
+    compile_kernel = device.compat.compile_kernel
+
+    def compile_variant(label, state, targets, work, jobs):
+        src = Path(state["source"])
+        proof = fgp.apply(src, label, work, variant)
+        image, result = compile_kernel(label, state, targets, work, jobs)
+        fgp.verify_source(src, label, variant, proof)
+        build = fgp.verify_build(label, variant, work, image, limits[label])
+        result["fgetpriority"] = {"source": proof, "build": build}
+        result["variant"] = variant
+        print(f"FGETPRIORITY {label} {variant}=PASS {build}", flush=True)
+        return image, result
+    device.compat.compile_kernel = compile_variant
+    return compile_variant
+
+
+def take_variant(argv):
+    """Remove "--variant X" from the worker arguments (the device worker does not know it)."""
+    variant, rest, i = "nofgp", [], 0
+    while i < len(argv):
+        if argv[i] == "--variant":
+            require(i + 1 < len(argv), "--variant needs a value")
+            variant = argv[i + 1]
+            i += 2
+            continue
+        rest.append(argv[i])
+        i += 1
+    return variant, rest
+
+
+def install_promotion_check(device):
+    """The promoted (nofgp) results must each prove that their Image has no fgetpriority."""
+    import veux_fgetpriority as fgp
+    verify_results = device.verify_results
+
+    def verify_with_variant(args):
+        verify_results(args)
+        targets = json.loads((args.bundle / "targets.json").read_text())
+        for label in targets["lineages"]:
+            row = json.loads((args.artifacts / label / "RESULT.json").read_text())
+            require(row.get("variant") == "nofgp", "only nofgp builds are promoted: " + label)
+            fgp.verify_result(label, "nofgp", row)
+    device.verify_results = verify_with_variant
+
+
 def run_promote():
     """veux_release_device.py promote, with the BakaSU staging that the workers use.
 
@@ -537,6 +632,7 @@ def run_promote():
     install_git_retry()
     install_bakasu_normalizer()
     import veux_release_device as device
+    install_promotion_check(device)
     sys.argv = ["veux_release_device.py", *sys.argv[1:]]
     return device.main()
 
@@ -550,7 +646,9 @@ def main():
         install_bakasu_normalizer()
         device = install_host_hooks()
         install_failure_sources(device)
-        sys.argv = ["veux_release_device.py", *sys.argv[1:]]
+        variant, rest = take_variant(sys.argv[2:])
+        install_variant(device, variant)
+        sys.argv = ["veux_release_device.py", "worker", *rest]
         return run_worker(device)
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)

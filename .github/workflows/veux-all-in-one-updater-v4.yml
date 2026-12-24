@@ -33,7 +33,7 @@ jobs:
       shell: bash
       run: python3 common/scripts/veux_upstream_news.py
   update:
-    name: Build, publish each kernel, update validated sources
+    name: Build, publish each kernel (Nofgetpriority), update validated sources
     needs: news
     if: needs.news.outputs.build == 'true'
     runs-on: ubuntu-24.04
@@ -77,6 +77,7 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_bakasu_host_hooks.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_susfs_port.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |
@@ -87,7 +88,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.274 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.274" --public "$RUNNER_TEMP/veux-public/5.4.274" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.274 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.274" --public "$RUNNER_TEMP/veux-public/5.4.274" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.274
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -101,7 +102,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.292 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.292" --public "$RUNNER_TEMP/veux-public/5.4.292" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.292 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.292" --public "$RUNNER_TEMP/veux-public/5.4.292" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.292
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -115,7 +116,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.293 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.293" --public "$RUNNER_TEMP/veux-public/5.4.293" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.293 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.293" --public "$RUNNER_TEMP/veux-public/5.4.293" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.293
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -129,7 +130,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.300 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.300" --public "$RUNNER_TEMP/veux-public/5.4.300" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.300 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.300" --public "$RUNNER_TEMP/veux-public/5.4.300" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.300
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -143,7 +144,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.301 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.301" --public "$RUNNER_TEMP/veux-public/5.4.301" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.301 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.301" --public "$RUNNER_TEMP/veux-public/5.4.301" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.301
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -157,7 +158,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --kernel 5.4.302 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.302" --public "$RUNNER_TEMP/veux-public/5.4.302" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant nofgp --kernel 5.4.302 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.302" --public "$RUNNER_TEMP/veux-public/5.4.302" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
     - name: Publish 5.4.302
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
@@ -220,6 +221,160 @@ jobs:
       uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
         name: VEUX-Updater-Diagnostics-${{ github.run_id }}
+        path: ${{ runner.temp }}/veux-builds/diagnostics/
+        if-no-files-found: warn
+        retention-days: 7
+  variants:
+    name: Build the fgetpriority variant of each kernel
+    # Runs after the promotion, on the promoted main, so both variants come from the same sources.
+    needs: update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+    - name: Checkout promoted main
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+        ref: main
+    - name: Require the main branch
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+          echo "::error::The updater must be started on branch main (started on ${GITHUB_REF#refs/heads/})."
+          exit 1
+        fi
+        git checkout -B main HEAD
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+    - name: Verify engine and fgetpriority contracts
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
+    - name: Resolve and authenticate upstreams once
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+    - name: Require the upstreams that were just promoted
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/veux_fgetpriority.py same-upstreams --bundle "$RUNNER_TEMP/veux-targets"
+    - name: Build and validate 5.4.274 with fgetpriority
+      id: fgp_5_4_274
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.274 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.274" --public "$RUNNER_TEMP/veux-public/5.4.274" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.274 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_274.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.274/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Build and validate 5.4.292 with fgetpriority
+      id: fgp_5_4_292
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.292 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.292" --public "$RUNNER_TEMP/veux-public/5.4.292" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.292 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_292.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.292/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Build and validate 5.4.293 with fgetpriority
+      id: fgp_5_4_293
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.293 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.293" --public "$RUNNER_TEMP/veux-public/5.4.293" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.293 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_293.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.293/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Build and validate 5.4.300 with fgetpriority
+      id: fgp_5_4_300
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.300 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.300" --public "$RUNNER_TEMP/veux-public/5.4.300" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.300 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_300.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.300/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Build and validate 5.4.301 with fgetpriority
+      id: fgp_5_4_301
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.301 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.301" --public "$RUNNER_TEMP/veux-public/5.4.301" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.301 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_301.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.301/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Build and validate 5.4.302 with fgetpriority
+      id: fgp_5_4_302
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant fgp --kernel 5.4.302 --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/5.4.302" --public "$RUNNER_TEMP/veux-public/5.4.302" --overlays "$RUNNER_TEMP/veux-overlays-fgp" --jobs "$(nproc)"
+    - name: Publish 5.4.302 with fgetpriority
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ steps.fgp_5_4_302.outputs.artifact_name }}
+        path: ${{ runner.temp }}/veux-public/5.4.302/
+        if-no-files-found: error
+        retention-days: 90
+        compression-level: 0
+    - name: Show what failed
+      if: failure()
+      shell: bash
+      run: |
+        for log in "$RUNNER_TEMP"/veux-builds/diagnostics/*/*.log; do
+          [ -f "$log" ] || continue
+          echo "== $log: $(wc -l < "$log") lines"
+          echo "== first errors"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*|fatal:|curl:|Could not" "$log" || true
+          echo "== tail"; tail -n 25 "$log"
+        done
+        for x in "$RUNNER_TEMP"/veux-builds/diagnostics/*/failed-sources/*.excerpt.txt; do
+          [ -f "$x" ] || continue
+          echo "== source behind the first error: $x"; head -n 100 "$x"
+        done
+    - name: Publish failure diagnostics
+      if: failure()
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: VEUX-Updater-fgp-Diagnostics-${{ github.run_id }}
         path: ${{ runner.temp }}/veux-builds/diagnostics/
         if-no-files-found: warn
         retention-days: 7
