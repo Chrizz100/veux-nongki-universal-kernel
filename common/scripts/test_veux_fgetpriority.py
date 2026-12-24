@@ -157,7 +157,7 @@ class WiringTests(unittest.TestCase):
             calls.append(label)
             return Path(work) / "Image", {"kernel": label}
         device = types.SimpleNamespace(compat=types.SimpleNamespace(compile_kernel=fake_compile))
-        saved = release.identity, e.config
+        saved = release.identity, e.config, release.replay_current
         try:
             with mock.patch.object(fgp, "apply", return_value={"p": 1}) as apply, \
                     mock.patch.object(fgp, "verify_source") as verify_source, \
@@ -173,8 +173,9 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(result["fgetpriority"], {"source": {"p": 1}, "build": {"config": "y"}})
             self.assertEqual(result["variant"], "fgp")
             self.assertTrue(release.identity("5.4.274", NamingTests.COMPONENTS).endswith("-fgetPriority" + fgp.short()))
+            self.assertFalse(release.replay_current("/s", "5.4.292", {}))   # always fresh integration
         finally:
-            release.identity, e.config = saved
+            release.identity, e.config, release.replay_current = saved
 
     def test_promotion_accepts_only_nofgp_results(self):
         with tempfile.TemporaryDirectory() as tmp:

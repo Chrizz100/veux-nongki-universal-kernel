@@ -553,7 +553,8 @@ def release_name(label, components, variant):
 def install_variant(device, variant):
     """Build one of the two variants: nofgp (promoted) or fgp (plus fgetpriority, published only).
 
-    Both get the VEUX release name with KHush and fgetpriority state. The fgp variant puts the
+    Both get the VEUX release name with KHush and fgetpriority state and integrate the upstreams
+    afresh (no repository replay). The fgp variant puts the
     pinned fgetpriority into the tree right before compiling (after KHush, whose hooks it uses as
     anchors) and gets room for fgetpriority's own compiler warnings; warnings elsewhere keep the
     lineage's exact limit. Every result records and checks the fgetpriority state of its Image.
@@ -563,6 +564,10 @@ def install_variant(device, variant):
     import veux_update_engine as engine
     require(variant in fgp.VARIANTS, "unknown variant: " + str(variant))
     release.identity = lambda label, components: release_name(label, components, variant)
+    # Always integrate the resolved upstreams afresh. The repository replay restores only the snapshot
+    # roots (fs/, include/, the BakaSU tree); BakaSU's edits elsewhere (kernel/sys.c) are not in it, so a
+    # replayed tree does not compile. Fresh integration is what every promoted build used anyway.
+    release.replay_current = lambda src, label, targets: False
     original_config = engine.config
     limits = {label: row["warning_limit"] for label, row in original_config()["lineages"].items()}
     if variant == "fgp":
