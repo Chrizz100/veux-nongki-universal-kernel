@@ -1,0 +1,78 @@
+---
+# Temporary proof for the fgetpriority variants (branch fgp-variants only, removed before merge).
+# Builds every kernel as fgp and 5.4.274 also as nofgp with the real worker; never promotes.
+name: VEUX fgetpriority variant proof
+on:
+  push:
+    branches: [fgp-variants]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  proof:
+    name: ${{ matrix.kernel }} ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ['5.4.274', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
+        variant: [fgp]
+        include:
+        - kernel: '5.4.274'
+          variant: nofgp
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+    - name: Tests
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
+    - name: Resolve
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/veux_fgetpriority.py same-upstreams --bundle "$RUNNER_TEMP/veux-targets" || echo "NOTE: upstream differs from CURRENT_BUILD (proof continues)"
+    - name: Build ${{ matrix.kernel }} ${{ matrix.variant }}
+      id: build
+      shell: bash
+      run: |
+        set -euo pipefail
+        "$RUNNER_TEMP/veux-python/bin/python" -u common/scripts/veux_auto_follow.py worker --variant ${{ matrix.variant }} --kernel ${{ matrix.kernel }} --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+    - name: Show the variant proof
+      shell: bash
+      run: |
+        set -euo pipefail
+        ls -la "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}"
+        python3 - "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}/RESULT.json" <<'PY'
+        import json, sys
+        r = json.load(open(sys.argv[1]))
+        print("artifact:", r["artifact_name"])
+        print("variant:", r.get("variant"))
+        print("fgetpriority:", json.dumps(r.get("fgetpriority")))
+        print("khush:", json.dumps(r.get("khush_fixes")))
+        print("warnings:", r.get("warnings"), "static_boot:", r.get("static_boot"), "package:", r.get("package_file"))
+        PY
+    - name: Show what failed
+      if: failure()
+      shell: bash
+      run: |
+        for log in "$RUNNER_TEMP"/veux-builds/diagnostics/*/*.log; do
+          [ -f "$log" ] || continue
+          echo "== $log"; grep -n -m 40 -E "error:|Error [0-9]|undefined reference|\*\*\*|fatal:|warning:" "$log" || true
+          tail -n 30 "$log"
+        done

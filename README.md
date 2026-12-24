@@ -6,12 +6,14 @@ Custom 5.4 kernel builds for **Xiaomi / POCO `veux` (SM6375)** with **BakaSU**, 
 
 Each build integrates:
 
-* **BakaSU** — KernelSU-based root (driver `35309` / UAPI `6`), built in.
+* **BakaSU** — KernelSU-based root, built in (driver version and UAPI: see *Supported platform*).
 * **SUSFS `2.4.0`** — backported to the 5.4 base.
 * **NoMount** (`maxsteeel/nomount`).
-* **KHush** — in-tree, kernel-level app- and folder-hiding hooked into binder and the VFS layer, built into all six lineages (pinned at RabehX/KHush `97992b45`, `CONFIG_KHUSH=y`).
+* **KHush** — in-tree, kernel-level app- and folder-hiding hooked into binder and the VFS layer, built into all six lineages (`CONFIG_KHUSH=y`; version and pin: see *Available builds*).
 
-**fgetpriority variant (opt-in):** a *with* / *without* `getpriority`-hiding choice. Because fgetpriority is now detectable by some scanners, it is offered as a separate variant produced by the CASS build workflow (`VEUX_R13_CASS_UPDATE_BUILD.yml`) — not by the six-lineage builds listed below.
+**fgetpriority — two variants of every kernel:** the updater builds each lineage twice: `…-fgetPriority<rev>` with fgetpriority (`getpriority` hiding, aerath-stuff/fgetpriority) built in, and `…-Nofgetpriority` without it. Because fgetpriority is detectable by some scanners, pick the variant yourself. Both variants come from the same promoted sources and go through the same build, packaging and static boot checks.
+
+Artifact names follow `VEUX_<kernel>-BakaSU<v>-SUSFS<v>-NoMount<v>-KHush<v>-fgetPriority<rev>|Nofgetpriority`.
 
 ## Supported platform
 
@@ -25,8 +27,9 @@ The currently validated target platform is:
 * **UAPI:** **7**
 * **SUSFS:** **2.4.0**
 * **NoMount:** **24**
+* **KHush:** 0.2-beta.3 / `47505c6b` (built into every kernel)
+* **fgetpriority:** `a019fca` (built in only in the `fgetPriority` variant; every kernel is also built without it as `Nofgetpriority`)
 <!-- /veux:auto -->
-* **KHush:** built-in (in-tree, all six lineages)
 * **Module-load-filter:** excluded
 
 > **Important:** These kernels are validated for the Android 13 stock-vendor environment used by this project.
@@ -46,19 +49,19 @@ Kernel version alone is therefore not a compatibility guarantee.
 ## Available builds
 
 <!-- veux:auto table -->
-|Kernel|BakaSU|UAPI|SUSFS|NoMount|Target|Validation|
-|-|-|-:|-:|-:|-|-|
-|**5.4.274**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35351 / `4ccbfff0`|7|2.4.0|24|A13 stock vendor|**STATIC BOOT PASS**|
+|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Validation|
+|-|-|-:|-:|-:|-|-|-|-|
+|**5.4.274**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
 
-All six current builds — **BakaSU 35309 / UAPI 6 / SUSFS 2.4.0 / NoMount 23**, with **KHush** built in — passed:
+All six current builds (component versions above), with **KHush** built in — passed the checks below. The `fgetPriority` variant runs through the same checks right after the promotion; its result is shown in the updater run, not here:
 
 * Build
 * Packaging
@@ -69,6 +72,8 @@ All six current builds — **BakaSU 35309 / UAPI 6 / SUSFS 2.4.0 / NoMount 23**,
 * BakaSU 35351 integration checks
 * UAPI 7 checks
 * SUSFS 2.4.0 integration checks
+* KHush source and build checks
+* fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)
 <!-- /veux:auto -->
 
 All six are therefore **STATIC BOOT PASS**. **Real-device validation is still pending for every current build.**
