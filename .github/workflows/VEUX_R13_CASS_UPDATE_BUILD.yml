@@ -28,9 +28,9 @@ jobs:
         shell: bash
     env:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
-      BAKASU_REV: 3048ad8f707e6b72bb9f49da910a1a8e703f085a
-      FGETPRIORITY_REV: 9bd9b68658192765517405c2fbad88b68b95eec4
-      NOMOUNT_REV: 950d2ca6193d26fcd460e39397c31758e04d06ae
+      BAKASU_REV: 4ccbfff022d30158990098e915066f10dc273534
+      FGETPRIORITY_REV: a019fcae30c771fedf4f0f2d8b1abcb253c8b8bd
+      NOMOUNT_REV: cd1cc931bafe07aafa42a5836fcaef0175a9d05a
       R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
       R13_MAIN_SHA256: 15770d93410c01ed9ad149ffc82b93d54a3ea73e6c53a274bd767b249cc975c1
       REF_BOOT_NAME: VEUX-5.4.274-ReSukiSU-35157-UAPI4-SUSFS-2.3.0.BOOT.img
@@ -160,11 +160,11 @@ jobs:
           # aus der gepinnten Payload, falls vorhanden, sonst Konstante 0.1. So kann die
           # fehlende Datei den Lauf nie mit pipefail abbrechen.
           khush_core="$GITHUB_WORKSPACE/common/khush/payload/core/core.h"
-          khush_ver=0.1
+          khush_ver=0.2
           if [ -f "$khush_core" ]; then
             khush_ver=$(sed -n 's/.*KHUSH_VERSION[^"]*"\([^"]*\)".*/\1/p' "$khush_core" | head -1)
           fi
-          : "${khush_ver:=0.1}"
+          : "${khush_ver:=0.2}"
           nmc=${nomount_ver#v}
           if [ "${{ matrix.variant }}" = "fgp" ]; then fgp_part="fgetPriority${FGETPRIORITY_REV:0:7}"; else fgp_part="Nofgetpriority"; fi
           kernel_label="5.4.274-BakaSU${bakasu_vcode}-SUSFS2.4.0-NoMount${nmc}-KHush${khush_ver}-${fgp_part}"
@@ -726,7 +726,7 @@ jobs:
 
       - name: KHush in-tree einsetzen (exp - Binder/VFS App- und Ordner-Hiding)
         env:
-          KHUSH_REV: 97992b4531c72f32808532e8b0ee060c97b5525c
+          KHUSH_REV: 47505c6b4379f378010c7fb511a5ca08ac1e7f10
         run: |
           set -euo pipefail
           kh="$WORK/khush-src"
