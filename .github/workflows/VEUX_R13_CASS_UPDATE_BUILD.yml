@@ -95,6 +95,31 @@ jobs:
           echo "R13-Quellbaum vor dem Versionswechsel: $actual_tree"
           test "$actual_tree" = 979f0a76e7c0f110b07ffdd2a3a4e50dc463c549
 
+      - name: Netlink-Haertung-Skript laden
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          path: netlink-fix
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /common/device-fixes/netlink-hardening/netlink_harden.py
+
+      - name: Netlink-Haertung (RTM_GETLINK MAC + RTM_GETNEIGH) nachruesten
+        run: |
+          set -euo pipefail
+          exec > >(tee "$LOGS/netlink-haertung.log") 2>&1
+          # HyperOS gewaehrt untrusted_app netlink_route_socket:nlmsg_read; der
+          # Stock-Kernel blendet MAC/Nachbarn dann nicht aus. Wir erzwingen die
+          # AOSP-Grenze kernelseitig: IFLA_ADDRESS/IFLA_BROADCAST (RTM_GETLINK) und der
+          # RTM_GETNEIGH-Dump nur noch fuer CAP_NET_ADMIN-Aufrufer. Zeilenbasiert mit
+          # Anzahl-Pruefung: fehlt ein Anker, bricht der Build ab (kein stiller Fehler).
+          SCRIPT="$GITHUB_WORKSPACE/netlink-fix/common/device-fixes/netlink-hardening/netlink_harden.py"
+          echo "42ea922fdbf13fb865e6856bb482c6da5636944ae65428980b7a0b0f6f0afe69  $SCRIPT" | sha256sum -c -
+          python3 -I "$SCRIPT" "$SRC"
+          grep -q "int tgt_netnsid, gfp_t gfp, bool hide_addr)" "$SRC/net/core/rtnetlink.c"
+          grep -q "if (dev->addr_len && !hide_addr)" "$SRC/net/core/rtnetlink.c"
+          grep -q "netlink_capable(cb->skb, CAP_NET_ADMIN)" "$SRC/net/core/neighbour.c"
+          echo "Netlink-Haertung eingesetzt."
+
       - name: Beide Upstream-Commits für den Bau verwenden
         run: |
           set -euo pipefail
