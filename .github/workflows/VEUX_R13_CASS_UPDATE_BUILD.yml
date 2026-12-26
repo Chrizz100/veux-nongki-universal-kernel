@@ -3,8 +3,8 @@ name: VEUX CASS R9b + KHush in-tree – 2 Varianten (fgetpriority an/aus), BakaS
 'on':
   workflow_dispatch:
   schedule:
-  # Sunday 04:19 UTC - after the V4 updater (01:23 UTC + ~2-3h) has resolved and
-  # promoted the latest upstreams to CURRENT_BUILD.json, which this build follows.
+  # Sunday 04:19 UTC. Hinweis: dieser VEUX-Build ist vom V4-Updater ENTKOPPELT und baut
+  # die explizit gepinnten Upstreams (siehe env), nicht den Stand aus CURRENT_BUILD.json.
   - cron: '19 4 * * 0'
   push:
     branches: [main]
@@ -28,7 +28,7 @@ jobs:
         shell: bash
     env:
       VENDOR_REV: b2b7a3bbc36d120ee523ebc8d68e0f13a97df632
-      BAKASU_REV: 4ccbfff022d30158990098e915066f10dc273534
+      BAKASU_REV: 591cb52819a0c2fb5f4e3d1cf239eba5a201a842
       FGETPRIORITY_REV: a019fcae30c771fedf4f0f2d8b1abcb253c8b8bd
       NOMOUNT_REV: cd1cc931bafe07aafa42a5836fcaef0175a9d05a
       R13_MAIN_REV: d116b7921482c7ca26b6f00b4f9137fb29f77faf
@@ -109,15 +109,10 @@ jobs:
             test "$(git -C "$destination" rev-parse HEAD)" = "$commit"
             echo "$(git -C "$destination" rev-parse HEAD) $upstream"
           }
-          # Follow the updater's last promoted upstreams (BakaSU + NoMount) from
-          # CURRENT_BUILD.json, so the weekly build tracks whatever the V4 updater
-          # validated and promoted. Falls back to the env pins if a key is missing.
-          CB="common/contracts/CURRENT_BUILD.json"
-          if [ -f "$CB" ]; then
-            BAKASU_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['resukisu']['commit'])")"
-            NOMOUNT_REV="$(python3 -I -c "import json;print(json.load(open('$CB'))['targets']['nomount']['commit'])")"
-            echo "Folge promoteten Upstreams: BakaSU=$BAKASU_REV, NoMount=$NOMOUNT_REV"
-          fi
+          # Der separate VEUX-R13-Kernel ist vom V4-Updater ENTKOPPELT: er nutzt die oben
+          # explizit gepinnten Upstreams (BAKASU_REV/NOMOUNT_REV) direkt. CURRENT_BUILD.json
+          # (Datensatz des Updaters) wird NICHT mehr als Quelle gelesen und NICHT verändert.
+          echo "Verwende explizite VEUX-Pins: BakaSU=$BAKASU_REV, NoMount=$NOMOUNT_REV"
           fetch_source "$SRC/KernelSU" https://github.com/Baka-SU/BakaSU.git "$BAKASU_REV"
           # Upstream deleted tag v4.2.0-rc3; restore it locally at its known commit so
           # the genuine KSU version name (Kbuild describe) is reproduced in the image.
