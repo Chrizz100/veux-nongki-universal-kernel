@@ -199,6 +199,13 @@ class WiringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / "targets.json").write_text(json.dumps({"components": current}))
             fgp.same_upstreams(tmp)
+            # Real case 2026-12-27: promoted record says ahead=2 from the old base, the fresh resolve
+            # measures from the promoted commit. Same upstreams, so the fgp variants must still build.
+            fresh = json.loads(json.dumps(current))
+            for row in fresh.values():
+                row.update(base=row["commit"], integrated_commit=row["commit"], ahead=0, kernel_paths_changed=[])
+            (Path(tmp) / "targets.json").write_text(json.dumps({"components": fresh}))
+            fgp.same_upstreams(tmp)
             moved = json.loads(json.dumps(current))
             moved["resukisu"]["commit"] = "0" * 40
             (Path(tmp) / "targets.json").write_text(json.dumps({"components": moved}))

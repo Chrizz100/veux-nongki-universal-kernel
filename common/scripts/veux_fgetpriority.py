@@ -153,12 +153,20 @@ def verify_result(label, variant, row):
               "fgetpriority build check missing: " + label)
 
 
+IDENTITY = ("url", "ref", "commit", "version", "uapi")
+
+
 def same_upstreams(bundle):
     """The fgp builds must use exactly the upstreams the nofgp builds just promoted."""
     import json
     current = json.loads((e.REPO / "common/contracts/CURRENT_BUILD.json").read_text())["targets"]
     resolved = json.loads((Path(bundle) / "targets.json").read_text())["components"]
-    moved = sorted(c for c in set(current) | set(resolved) if current.get(c) != resolved.get(c))
+    # Compare what each upstream *is*, not the delta bookkeeping (base, ahead, integrated_commit,
+    # kernel_paths_changed): after a promotion those describe the step from the previous build, while a
+    # fresh resolve measures from the just-promoted one, so they always differ when an upstream moved.
+    def identity(row):
+        return {k: (row or {}).get(k) for k in IDENTITY}
+    moved = sorted(c for c in set(current) | set(resolved) if identity(current.get(c)) != identity(resolved.get(c)))
     e.require(not moved, "upstream moved after the promotion (" + ", ".join(moved) +
               "); the fgetpriority variants follow with the next run")
     print("FGETPRIORITY_VARIANTS_UPSTREAMS=PROMOTED " +
