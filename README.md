@@ -23,7 +23,7 @@ The currently validated target platform is:
 * **Android:** **Android 13**
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
-* **BakaSU:** **35351** / `4ccbfff0`
+* **BakaSU:** **35353** / `591cb528`
 * **UAPI:** **7**
 * **SUSFS:** **2.4.0**
 * **NoMount:** **24**
@@ -51,12 +51,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Validation|
 |-|-|-:|-:|-:|-|-|-|-|
-|**5.4.274**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35351 / `4ccbfff0`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -69,7 +69,7 @@ All six current builds (component versions above), with **KHush** built in — p
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->
-* BakaSU 35351 integration checks
+* BakaSU 35353 integration checks
 * UAPI 7 checks
 * SUSFS 2.4.0 integration checks
 * KHush source and build checks
