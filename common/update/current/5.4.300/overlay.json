@@ -13,7 +13,7 @@
     "KernelSU/kernel/Kbuild": {
       "after": {
         "mode": 420,
-        "sha256": "a3c6cd84a40c1657973b4954bc1f7b2fbe8cc33ff4f74ff38db588b3d56d1f58"
+        "sha256": "a5cbc8eff9274048dc3ce3b6417f385bf14c6290d4d5ed7a75f4a1f15bf0cd46"
       },
       "before": {
         "mode": 420,
@@ -405,7 +405,7 @@
     "KernelSU/kernel/infra/file_wrapper.c": {
       "after": {
         "mode": 420,
-        "sha256": "53bc6467d54500bfb04018cde7f75a209ce546a18f57316ff13a16247aab9e50"
+        "sha256": "03cf22b83e1d87e0c4a567c833243477a985e698373a9e231bfe77700dc24303"
       },
       "before": {
         "mode": 420,
@@ -1158,7 +1158,7 @@
     "KernelSU/kernel/tools/kernel_compat.mk": {
       "after": {
         "mode": 420,
-        "sha256": "afaffd3ea7070d5a49c6aa8edeafa40d72ab62ca370742d3a68c886e84813e24"
+        "sha256": "1b0acab196dc1bee3a844d44d815d388e6fc0e9333b483c84b92a74a28bc296e"
       },
       "before": {
         "mode": 420,
@@ -1517,22 +1517,25 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 0,
+      "ahead": 2,
       "base": "4ccbfff022d30158990098e915066f10dc273534",
-      "commit": "4ccbfff022d30158990098e915066f10dc273534",
+      "commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
       "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
-      "kernel_paths_changed": [],
-      "local_version": 4651,
+      "kernel_paths_changed": [
+        "kernel/infra/file_wrapper.c",
+        "kernel/tools/kernel_compat.mk"
+      ],
+      "local_version": 4653,
       "ref": "refs/heads/main",
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35351"
+      "version": "35353"
     },
     "susfs": {
-      "ahead": 0,
+      "ahead": 1,
       "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
-      "commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
+      "commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
       "integrated_commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",

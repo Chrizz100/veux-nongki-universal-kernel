@@ -1,13 +1,16 @@
 {
-  "ahead": 0,
+  "ahead": 2,
   "base": "4ccbfff022d30158990098e915066f10dc273534",
-  "commit": "4ccbfff022d30158990098e915066f10dc273534",
+  "commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
   "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
-  "kernel_paths_changed": [],
-  "local_version": 4651,
+  "kernel_paths_changed": [
+    "kernel/infra/file_wrapper.c",
+    "kernel/tools/kernel_compat.mk"
+  ],
+  "local_version": 4653,
   "ref": "refs/heads/main",
   "tag": "v1.0.0",
   "uapi": 7,
   "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-  "version": "35351"
+  "version": "35353"
 }
