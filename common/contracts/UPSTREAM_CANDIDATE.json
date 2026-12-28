@@ -25,16 +25,16 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 2,
+      "ahead": 3,
       "base": "4ccbfff022d30158990098e915066f10dc273534",
       "changed": true,
-      "commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
+      "commit": "177b01445693d697d8d0bfb03b9a07debbdd9053",
       "compatibility_errors": [],
       "component_gate": true,
-      "current_commit": "4ccbfff022d30158990098e915066f10dc273534",
+      "current_commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
-      "local_version": 4653,
+      "local_version": 4654,
       "ref": "refs/heads/main",
       "review_reasons": [],
       "review_required": false,
@@ -44,16 +44,16 @@
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35353"
+      "version": "35354"
     },
     "susfs": {
       "ahead": 1,
       "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
-      "changed": true,
+      "changed": false,
       "commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
       "compatibility_errors": [],
       "component_gate": true,
-      "current_commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
+      "current_commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
       "ref": "refs/heads/gki-android13-5.10",
@@ -66,7 +66,7 @@
       "version": "2.4.0"
     }
   },
-  "current_build_run": "51581484946",
+  "current_build_run": "52074224037",
   "current_targets": {
     "nomount": {
       "ahead": 0,
@@ -81,22 +81,25 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 0,
+      "ahead": 2,
       "base": "4ccbfff022d30158990098e915066f10dc273534",
-      "commit": "4ccbfff022d30158990098e915066f10dc273534",
+      "commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
       "integrated_commit": "4ccbfff022d30158990098e915066f10dc273534",
-      "kernel_paths_changed": [],
-      "local_version": 4651,
+      "kernel_paths_changed": [
+        "kernel/infra/file_wrapper.c",
+        "kernel/tools/kernel_compat.mk"
+      ],
+      "local_version": 4653,
       "ref": "refs/heads/main",
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35351"
+      "version": "35353"
     },
     "susfs": {
-      "ahead": 0,
+      "ahead": 1,
       "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
-      "commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
+      "commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
       "integrated_commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
       "kernel_paths_changed": [],
       "ref": "refs/heads/gki-android13-5.10",
@@ -151,7 +154,7 @@
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "232025779e42d6f29ee68019c59285f5f9b33e5d",
+  "repository_sha": "804437194ec5e9c2f19d1ab384c3f4ea60fe8235",
   "review_reasons": [],
   "review_required": false,
   "schema": 1,

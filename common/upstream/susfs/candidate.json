@@ -1,11 +1,11 @@
 {
   "ahead": 1,
   "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
-  "changed": true,
+  "changed": false,
   "commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
   "compatibility_errors": [],
   "component_gate": true,
-  "current_commit": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
+  "current_commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
   "fast_forward_from_current": true,
   "historical_base_is_ancestor": true,
   "ref": "refs/heads/gki-android13-5.10",
