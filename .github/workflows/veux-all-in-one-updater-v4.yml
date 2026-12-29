@@ -63,7 +63,7 @@ jobs:
       run: |
         set -euo pipefail
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml qemu-system-arm rsync unzip zip xz-utils zstd
         python3 -m venv "$RUNNER_TEMP/veux-python"
         "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
     - name: Verify engine and source contracts
@@ -79,6 +79,7 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_susfs_port.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_emulator_boot.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_make_boot.py
     - name: Resolve and authenticate upstreams once
       shell: bash
@@ -255,7 +256,7 @@ jobs:
       run: |
         set -euo pipefail
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml rsync unzip zip xz-utils zstd
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml qemu-system-arm rsync unzip zip xz-utils zstd
         python3 -m venv "$RUNNER_TEMP/veux-python"
         "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
     - name: Verify engine and fgetpriority contracts
@@ -265,6 +266,7 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_emulator_boot.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |
