@@ -2,6 +2,7 @@
 """tools/veux_make_boot.py: only the kernel may change, everything else has to be the ROM's."""
 import contextlib, bz2, hashlib, importlib.util, io, lzma, struct, sys, tempfile, unittest, zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 TOOL = Path(__file__).resolve().parents[2] / "tools/veux_make_boot.py"
@@ -145,6 +146,33 @@ class MakeBootTests(unittest.TestCase):
                 self.assertEqual(self.run_tool(rom_path, kernel_path), 1)
                 self.assertIn(words, self.err.getvalue())
                 self.assertFalse((self.dir / "new.img").exists())
+
+    def test_link_loads_only_the_boot_part(self):
+        original, memory = rom(), io.BytesIO()
+        with zipfile.ZipFile(memory, "w") as z:
+            z.writestr("system.bin", bytes(40_000_000))
+            z.writestr("payload.bin", payload(original))
+            z.writestr("other.bin", bytes(40_000_000))
+        blob, loaded = memory.getvalue(), []
+
+        def get(remote, first, last):
+            loaded.append(last - first + 1)
+            return blob[first:last + 1], f"bytes {first}-{last}/{len(blob)}"
+        with mock.patch.object(m.Remote, "_get", get):
+            self.assertEqual(self.run_tool("https://example.org/rom.zip"), 0, self.err.getvalue())
+            self.check(original)
+            self.assertLess(sum(loaded), 10_000_000)
+            self.assertEqual(self.run_tool("http://example.org/rom.zip"), 1)
+            with mock.patch.dict(m.STOCK, {"EU": ("V", "f.zip", "0" * 64)}):
+                (self.dir / "new.img").unlink(); (self.dir / "original-new.img").unlink()
+                self.assertEqual(self.run_tool("eu"), 1)
+                self.assertIn("has changed", self.err.getvalue())
+
+    def test_stock_table(self):
+        self.assertEqual(len({row[2] for row in m.STOCK.values()}), 9)
+        for version, file, digest in m.STOCK.values():
+            self.assertIn(f"_{version}_", file)
+            self.assertRegex(digest, "^[0-9a-f]{64}$")
 
     def test_existing_files_are_kept(self):
         self.write("new.img", b"mine")

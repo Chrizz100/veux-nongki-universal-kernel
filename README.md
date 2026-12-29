@@ -98,10 +98,9 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
    |-|-|
    |custom ROM, rooted or not|**AnyKernel3 ZIP** in the recovery, see below|
    |stock ROM, already rooted|**AnyKernel3 ZIP** with a kernel flasher app|
-   |stock ROM, not rooted, Global `V816.0.12.0.TKCMIXM`|the `*_boot.img` from the build|
-   |stock ROM, not rooted, other version|your own **`boot.img`**, see below|
+   |stock ROM, not rooted|the **`boot.img` for exactly your stock version**, see below|
 
-   The `*_boot.img` from the build contains the ramdisk of exactly that stock version. Never flash it on a custom ROM.
+   The `*_boot.img` in a build package is the one for stock Global `OS1.0.12.0.TKCMIXM` (`V816.0.12.0.TKCMIXM`). Never flash it on a custom ROM or on another stock version.
 5. Flash only the file matching the intended installation method.
 
 ### First installation without root
@@ -114,16 +113,29 @@ adb sideload VEUX-AnyKernel3.zip
 
 The recovery may say that the signature check failed, because the ZIP is not signed by the ROM's maker; confirm to continue. Then reboot.
 
-**Stock ROM, or no working recovery:** `tools/veux_make_boot.py` puts the VEUX kernel into the `boot.img` of your own ROM. Ramdisk, Android version and security patch stay those of the ROM. It needs Python 3 and no root, on a PC or in Termux on the phone:
+**Stock ROM:** every region has its own ramdisk and security patch, so the image has to match the version on the phone (Settings > About phone). Update to the latest version first:
+
+|Name|Version|Name|Version|
+|-|-|-|-|
+|GLOBAL|`OS1.0.12.0.TKCMIXM`|RUSSIA|`OS1.0.9.0.TKCRUXM`|
+|EU|`OS1.0.13.0.TKCEUXM`|TAIWAN|`OS1.0.8.0.TKCTWXM`|
+|INDIA|`OS1.0.9.0.TKCINXM`|TURKEY|`OS1.0.8.0.TKCTRXM`|
+|INDONESIA|`OS1.0.10.0.TKCIDXM`|CHINA|`OS1.0.10.0.TKCCNXM`|
+|JAPAN|`OS1.0.8.0.TKCJPXM`|||
+
+* Without a terminal: the workflow **VEUX Boot-Images** (Actions tab) makes the finished images; pick ROM, kernel and variant.
+* Or with Python 3 on a PC or in Termux, no root needed. It loads about 34 MB from Xiaomi's server instead of the whole ROM:
 
 ```
-python veux_make_boot.py ROM.zip VEUX-AnyKernel3.zip
+python tools/veux_make_boot.py EU VEUX-AnyKernel3.zip
 ```
 
-`ROM.zip` is the full ROM zip of the version **installed on the phone** (custom or stock, not an incremental update); its `boot.img` works as well. The result is the new image and an `original-…` copy as the way back. Then, on the PC with the phone in fastboot mode:
+**Any other ROM without a working recovery:** give the same tool the https link of the full ROM zip, the zip itself or its `boot.img` instead of the name. It must be the version installed on the phone, not an incremental update.
+
+The result is the new image and an `original-…` copy as the way back. Then, on the PC with the phone in fastboot mode:
 
 ```
-fastboot flash boot boot-5.4.xxx-ROM.img
+fastboot flash boot boot-5.4.xxx-….img
 fastboot reboot
 ```
 

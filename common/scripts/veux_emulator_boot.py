@@ -163,17 +163,23 @@ def judge_stock(rows):
     return faults + ["stock init did not get to: " + s for s in STOCK_STEPS if not any(s in x for x in rows)]
 
 
+def check_stock(boot_img, work, label="kernel", seconds=300):
+    """The second start alone: does the ramdisk of this boot.img get to Android's second init stage?"""
+    kernel, ramdisk = split_boot(boot_img)
+    rows = boot(kernel, ramdisk, work, lambda r: not judge_stock(r), seconds)
+    (Path(work) / "emulator-stock.log").write_text("\n".join(rows) + "\n")
+    faults = judge_stock(rows)
+    e.require(not faults, f"emulator {label}, stock ramdisk: " + "; ".join(faults[:6]))
+
+
 def check(boot_img, busybox, clang, work, label="kernel", bakasu=None, susfs=None, khush=None, seconds=300):
     work = Path(work)
-    kernel, ramdisk = split_boot(boot_img)
+    kernel, _ = split_boot(boot_img)
     rows = boot(kernel, test_system(busybox, clang, work), work, lambda r: any("VEUXTEST END" in x for x in r), seconds)
     (work / "emulator-system.log").write_text("\n".join(rows) + "\n")
     faults, info, passed = judge_system(rows, bakasu, susfs, khush)
     e.require(not faults, f"emulator {label}, test system: " + "; ".join(faults[:6]))
-    rows = boot(kernel, ramdisk, work, lambda r: not judge_stock(r), seconds)
-    (work / "emulator-stock.log").write_text("\n".join(rows) + "\n")
-    faults = judge_stock(rows)
-    e.require(not faults, f"emulator {label}, stock ramdisk: " + "; ".join(faults[:6]))
+    check_stock(boot_img, work, label, seconds)
     print(f"EMULATOR {label}=PASS tests={len(passed)}/{len(TESTS)} {json.dumps(info)} stock-init=second-stage; DEVICE_PASS=NO",
           flush=True)
     return {"kernel": label, "boot_sha256": e.digest(boot_img), "tests": passed, "stock_init": "second-stage",
@@ -210,11 +216,17 @@ def verify_result(label, row):
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("boot_img", type=Path)
-    p.add_argument("--busybox", type=Path, required=True)
+    p.add_argument("--busybox", type=Path)
+    p.add_argument("--stock-only", action="store_true", help="only the start with the ramdisk of the boot.img")
     p.add_argument("--clang", default="clang")
     p.add_argument("--work", type=Path, required=True)
     a = p.parse_args(argv)
     try:
+        if a.stock_only:
+            check_stock(a.boot_img, a.work, a.boot_img.name)
+            print(f"EMULATOR {a.boot_img.name} stock-init=second-stage; DEVICE_PASS=NO")
+            return 0
+        e.require(a.busybox is not None, "--busybox is missing")
         check(a.boot_img, a.busybox, a.clang, a.work, a.boot_img.name)
     except (e.Blocked, OSError, ValueError) as error:
         print(f"BLOCKED: {error}", file=sys.stderr)

@@ -3,7 +3,11 @@
 
     python veux_make_boot.py ROM KERNEL [-o OUT]
 
-ROM     the ROM zip that is installed on the phone (with payload.bin or boot.img inside), or its boot.img
+ROM     one of
+          the stock ROM by name: GLOBAL EU INDIA INDONESIA JAPAN RUSSIA TAIWAN TURKEY CHINA
+            (loads about 34 MB from Xiaomi; the phone has to run exactly the version that is printed)
+          the https link of a full ROM zip (loads only its boot part, if the server allows it)
+          the ROM zip that is installed on the phone (with payload.bin or boot.img inside), or its boot.img
 KERNEL  a VEUX AnyKernel3 zip, a VEUX *_boot.img or a raw Image
 
 Ramdisk, Android version, security patch and command line stay those of the ROM; only the kernel changes.
@@ -13,6 +17,29 @@ from pathlib import Path
 
 PAGE, PARTITION = 4096, 134217728
 ARM64_MAGIC = b"ARM\x64"
+
+# Xiaomi's current stock ROMs for veux (all Android 13): version, file on Xiaomi's server, SHA-256 of the boot.img inside.
+STOCK_SERVER = "https://cdnorg.d.miui.com"
+STOCK = {
+    "GLOBAL": ("OS1.0.12.0.TKCMIXM", "miui_VEUXGlobal_OS1.0.12.0.TKCMIXM_c42114b47d_13.0.zip",
+        "ac6522e4eed55782dd2ae61362e9d345d01a1f229c87333818511d5537fa79c5"),
+    "EU": ("OS1.0.13.0.TKCEUXM", "miui_VEUXEEAGlobal_OS1.0.13.0.TKCEUXM_82c98a1644_13.0.zip",
+        "2215941c9731fbc7d8e3ae3fc0ed02cf65f6ca7062b8bdd934bf6668cfbaaea5"),
+    "INDIA": ("OS1.0.9.0.TKCINXM", "miui_VEUXINGlobal_OS1.0.9.0.TKCINXM_51ad1ccfae_13.0.zip",
+        "27686a2a9b701eebd45497a038977c6cc77e855a3c43820421b6d7e7f0d573a4"),
+    "INDONESIA": ("OS1.0.10.0.TKCIDXM", "miui_VEUXIDGlobal_OS1.0.10.0.TKCIDXM_a37aebc08f_13.0.zip",
+        "7370d1175b176dc44a82976372f3e77cb3dd8424039fde4ec217b3c01363c0af"),
+    "JAPAN": ("OS1.0.8.0.TKCJPXM", "miui_VEUXJPGlobal_OS1.0.8.0.TKCJPXM_7a4a66f1da_13.0.zip",
+        "2cc7e7a38d292bae35c7fbad2515204f1c7bfcda9fde057fed12fc8b1dcbb023"),
+    "RUSSIA": ("OS1.0.9.0.TKCRUXM", "miui_VEUXRUGlobal_OS1.0.9.0.TKCRUXM_a429c6acfe_13.0.zip",
+        "41277b00daada6887a63ea094b3962a4713bd041e8b6ba0313cdcdc126b65264"),
+    "TAIWAN": ("OS1.0.8.0.TKCTWXM", "miui_VEUXTWGlobal_OS1.0.8.0.TKCTWXM_f3804ef840_13.0.zip",
+        "e4177b13a4abd9d2d1bfc04148d010dd4353a9678d4fb4426c7ddbb700d53697"),
+    "TURKEY": ("OS1.0.8.0.TKCTRXM", "miui_VEUXTRGlobal_OS1.0.8.0.TKCTRXM_8e88f0e91f_13.0.zip",
+        "21a8ea826f26f52acba6d551d3c622fd01e78cb7fa055e4d992dfeed1438b5bc"),
+    "CHINA": ("OS1.0.10.0.TKCCNXM", "miui_VEUX_OS1.0.10.0.TKCCNXM_ab3d587cf1_13.0.zip",
+        "0518f333cf5b29a3c82e8c9b929786d24c35df61f63bfdbacb266bc5a6cdbe80"),
+}
 
 
 class Refused(Exception):
@@ -122,7 +149,7 @@ def fields(buf):
         yield key >> 3, value
 
 
-def boot_from_payload(f):
+def boot_from_payload(f, partition=b"boot"):
     head = f.read(24)
     need(head[:4] == b"CrAU", "payload.bin: unknown format")
     version, manifest_size, signature_size = struct.unpack(">QQI", head[4:])
@@ -131,7 +158,7 @@ def boot_from_payload(f):
     base = 24 + manifest_size + signature_size
     block = next((v for k, v in manifest if k == 3), 4096)
     for part in (list(fields(v)) for k, v in manifest if k == 13):
-        if next(v for k, v in part if k == 1) != b"boot":
+        if next(v for k, v in part if k == 1) != partition:
             continue
         info = dict(fields(next(v for k, v in part if k == 7)))
         out = bytearray(info[1])
@@ -154,7 +181,7 @@ def boot_from_payload(f):
                 at += size
         need(hashlib.sha256(out).digest() == info[2], "boot.img from payload.bin: checksum mismatch")
         return bytes(out)
-    raise Refused("payload.bin: no boot partition inside")
+    raise Refused(f"payload.bin: no {partition.decode()} partition inside")
 
 
 class Remote(io.RawIOBase):
@@ -221,7 +248,7 @@ class Window:
         return data
 
 
-def boot_from_zip(f, name):
+def boot_from_zip(f, name, partition=b"boot"):
     with zipfile.ZipFile(f) as z:
         names = z.namelist()
         need("anykernel.sh" not in names, f"{name} is a kernel zip; the ROM comes first, then the kernel")
@@ -229,14 +256,22 @@ def boot_from_zip(f, name):
             info = z.getinfo("payload.bin")
             if info.compress_type != zipfile.ZIP_STORED:
                 with z.open(info) as member:
-                    return boot_from_payload(member)
+                    return boot_from_payload(member, partition)
             f.seek(info.header_offset)
             head = f.read(30)
             need(head[:4] == b"PK\3\4", f"{name}: damaged zip")
-            return boot_from_payload(Window(f, info.header_offset + 30 + sum(struct.unpack_from("<HH", head, 26))))
+            return boot_from_payload(Window(f, info.header_offset + 30 + sum(struct.unpack_from("<HH", head, 26))), partition)
         found = [n for n in names if n.split("/")[-1] == "boot.img"]
         need(len(found) == 1, f"{name}: no payload.bin and no single boot.img inside")
         return z.read(found[0])
+
+
+def read_stock(name):
+    version, file, digest = STOCK[name]
+    print(f"Stock:    {name} {version} - only for a phone with exactly this version (Settings > About phone)")
+    data = read_url(f"{STOCK_SERVER}/{version}/{file}")
+    need(hashlib.sha256(data).hexdigest() == digest, "Xiaomi's file has changed; not used")
+    return data
 
 
 def read_url(url):
@@ -288,17 +323,19 @@ def build(rom, kernel):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("rom", type=Path)
+    p.add_argument("rom")
     p.add_argument("kernel", type=Path)
     p.add_argument("-o", "--output", type=Path)
     args = p.parse_args(argv)
     try:
-        for path in (args.rom, args.kernel):
+        stock, link = args.rom.upper() in STOCK, args.rom.startswith(("https://", "http://"))
+        for path in (args.kernel, *([] if stock or link else [Path(args.rom)])):
             need(path.is_file(), f"file not found: {path}")
         kernel, version = read_kernel(args.kernel)
-        rom = read_rom(args.rom)
+        rom = read_stock(args.rom.upper()) if stock else read_url(args.rom) if link else read_rom(Path(args.rom))
+        name = f"{args.rom.upper()}-{STOCK[args.rom.upper()][0]}" if stock else Path(args.rom.split("?")[0]).stem
         result, old = build(rom, kernel)
-        out = args.output or Path(f"boot-{version.split('-')[0]}-{args.rom.stem}.img")
+        out = args.output or Path(f"boot-{version.split('-')[0]}-{name}.img")
         backup = out.with_name("original-" + out.name)
         for path in (out, backup):
             need(not path.exists(), f"{path} already exists")
