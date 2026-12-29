@@ -41,6 +41,7 @@ These builds must not all be described as Xiaomi stock kernels.
 
 * **5.4.274** is the lineage closest to the original VEUX vendor-kernel base used by this project.
 * **5.4.292, 5.4.293, 5.4.300, 5.4.301 and 5.4.302** are newer VEUX-compatible Linux 5.4 lineages / stable ports.
+* All six are built from the **same vendor source** (dereference23 `20240619`) and the same Clang; they differ in the official Linux 5.4 updates on top.
 * The newer kernel versions were **not released by Xiaomi as official VEUX stock kernels**.
 * They are built and validated to remain compatible with the **VEUX Android 13 stock ROM / stock vendor environment**.
 
