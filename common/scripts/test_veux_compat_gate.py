@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -74,6 +75,76 @@ class GateTests(unittest.TestCase):
                 g.authenticate()
 
 
+def ir_source(root, newer):
+    folder = Path(root) / g.IR
+    folder.mkdir(parents=True)
+    old, led = '\t{ .compatible = "ir-spi" },\n', '\t{ .compatible = "ir-spi-led" },\n'
+    if newer:
+        (folder / "ir-spi.c").write_text('#define IR_SPI_DRIVER_NAME\t\t"ir-spi"\n' + led)
+        (folder / "ir-spi-xiaomi.c").write_text(old.replace("ir-spi", "ir-spi-xiaomi"))
+        (folder / "Makefile").write_text("obj-$(CONFIG_IR_SPI) += ir-spi.o ir-spi-xiaomi.o\n")
+    else:
+        (folder / "ir-spi.c").write_text(old)
+        (folder / "Makefile").write_text("obj-$(CONFIG_IR_SPI) += ir-spi.o\n")
+    return folder
+
+
+def image_with_all_drivers(without=""):
+    names = {n for b in g.BASES for n in (g.DATA / f"hardware-{b}.txt").read_text().split()} - {without}
+    return b"\0" + b"".join(n.encode() + b"\0" for n in sorted(names))
+
+
+class HardwareTests(unittest.TestCase):
+    def test_a_missing_driver_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "Image"
+            image.write_bytes(image_with_all_drivers())
+            self.assertGreater(g.check_hardware("5.4.300", image)["stock"], 200)
+            image.write_bytes(image_with_all_drivers("ir-spi-led"))
+            with self.assertRaisesRegex(e.Blocked, "custom ROM hardware: ir-spi-led$"):
+                g.check_hardware("5.4.300", image)
+
+    def test_both_infrared_drivers_in_the_2024_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = ir_source(tmp, newer=False)
+            g.add_ir_drivers(tmp)
+            self.assertIn('"ir-spi" }', (folder / "ir-spi.c").read_text())
+            self.assertIn("ir-spi.o ir-spi-led.o\n", (folder / "Makefile").read_text())
+            self.assertIn('IR_SPI_DRIVER_NAME\t\t"ir-spi-led"', (folder / "ir-spi-led.c").read_text())
+
+    def test_stock_name_goes_to_the_xiaomi_driver_in_newer_sources(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = ir_source(tmp, newer=True)
+            g.add_ir_drivers(tmp)
+            self.assertIn('"ir-spi" }', (folder / "ir-spi-xiaomi.c").read_text())
+            self.assertNotIn('"ir-spi"\n', (folder / "ir-spi.c").read_text())
+
+
+class PackageTests(unittest.TestCase):
+    def package(self, lock="13"):
+        with tempfile.TemporaryDirectory() as tmp:
+            image, target = Path(tmp) / "Image", Path(tmp) / "k.zip"
+            image.write_bytes(b"kernel")
+
+            def frozen(*_):
+                with zipfile.ZipFile(target, "w") as z:
+                    z.writestr("Image", b"kernel")
+                    z.writestr("anykernel.sh", f"a\nsupported.versions={lock}\nb\n")
+                return target
+            result = {"kernel": "5.4.300"}
+            g.open_versions(frozen)(image, {}, result, tmp, tmp)
+            self.assertEqual(result["package_sha256"], e.digest(target))
+            with zipfile.ZipFile(target) as z:
+                return z.read("anykernel.sh").decode()
+
+    def test_zip_accepts_android_13_to_17(self):
+        self.assertEqual(self.package(), "a\nsupported.versions=13-17\nb\n")
+
+    def test_changed_packager_is_noticed(self):
+        with self.assertRaises(e.Blocked):
+            self.package(lock="12")
+
+
 class HookTests(unittest.TestCase):
     def compile(self, config, change_later=False):
         """Run the wrapped compile with a fake engine; returns (calls, result)."""
@@ -84,6 +155,9 @@ class HookTests(unittest.TestCase):
             (work / "build/.config").write_bytes(config)
             (work / "kernel/sched").mkdir(parents=True)
             (work / "kernel/sched/debug.c").write_text("int x;\n")
+
+            ir_source(work, newer=False)
+            (work / "Image").write_bytes(image_with_all_drivers())
 
             def fake_run(argv, *args, **kwargs):
                 calls.append(([str(x) for x in argv], kwargs.get("log")))
@@ -107,7 +181,9 @@ class HookTests(unittest.TestCase):
         self.assertIn("CFI_CLANG", align)
         self.assertEqual(calls[2][0], ["make", "olddefconfig"])
         self.assertEqual(result["compat_gate"]["bases"]["stock"], "PASS")
-        g.verify_result("5.4.300", result)
+        g.verify_result("5.4.300", dict(result, android_versions="13-17"))
+        with self.assertRaises(e.Blocked):   # a zip that is still locked to Android 13
+            g.verify_result("5.4.300", result)
 
     def test_config_that_changes_during_the_build_is_refused(self):
         with self.assertRaises(e.Blocked):

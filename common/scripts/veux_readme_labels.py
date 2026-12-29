@@ -99,7 +99,7 @@ def table(current, validated):
     kh, variants = khush_text(current), variants_text()
     for kernel in sorted(current["lineages"], key=lambda k: [int(p) for p in k.split(".")]):
         rows.append(f"|**{kernel}**|{resukisu_text(c)}|{c['resukisu']['uapi']}|{c['susfs']['version']}|"
-                    f"{c['nomount']['version']}|{kh}|{variants}|A13 stock vendor|{config_text(current['lineages'][kernel])}|**{label(kernel, current, validated)}**|")
+                    f"{c['nomount']['version']}|{kh}|{variants}|Android 13 stock; custom ROMs 13–17 (untested)|{config_text(current['lineages'][kernel])}|**{label(kernel, current, validated)}**|")
     return "\n".join(rows) + "\n"
 
 

@@ -13,12 +13,17 @@ Checked on the final .config of every build (both variants):
 Missing options are switched on first (ALIGN). What still differs must be listed with a reason in
 common/compat/exceptions.json. "accepted" does not matter for the base; "open" is a real gap of that
 kernel: the build goes on, but the kernel is not reported as fitting. Anything unlisted stops it.
+
+The finished Image must also contain the drivers for the hardware nodes of both device trees (our zip
+keeps the DTB of the installed ROM): common/compat/hardware-stock.txt and hardware-custom.txt.
+The AnyKernel zip accepts Android 13 to 17; the boot.img stays for the stock ROM (stock ramdisk).
 """
 import argparse
 import hashlib
 import json
 import re
 import sys
+import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -26,6 +31,7 @@ import veux_update_engine as e
 
 DATA = e.REPO / "common/compat"
 DIAG = e.REPO / "common/diagnostics/config-5.4.274-diag10"
+ANDROID_VERSIONS = "13-17"
 GATES = ("stock_rom", "stock_tested", "google_r", "google_s", "custom")
 BASES = {"stock": ("stock_rom", "stock_tested", "google_r"), "custom": ("google_s", "custom")}
 
@@ -169,6 +175,71 @@ def fix_sched_debug(src):
     return True
 
 
+IR = "drivers/media/rc"
+
+
+def add_ir_drivers(src):
+    """Infrared sender: the stock DTB calls it "ir-spi" (Xiaomi's driver, used by the stock HAL), custom
+    ROM DTBs "ir-spi-led" (mainline LIRC driver). Every source gets both, each with its own name."""
+    folder = Path(src) / IR
+    main = folder / "ir-spi.c"
+    makefile = folder / "Makefile"
+    text, make = main.read_text(encoding="utf-8"), makefile.read_text(encoding="utf-8")
+    both = '\t{ .compatible = "ir-spi" },\n\t{ .compatible = "ir-spi-xiaomi" },\n'
+    if (folder / "ir-spi-xiaomi.c").is_file():
+        # newer source: has both drivers, but none takes the stock name
+        xiaomi = folder / "ir-spi-xiaomi.c"
+        old = xiaomi.read_text(encoding="utf-8")
+        name = '#define IR_SPI_DRIVER_NAME\t\t"ir-spi"\n'
+        e.require(old.count('\t{ .compatible = "ir-spi-xiaomi" },\n') == 1 and text.count(name) == 1
+                  and '"ir-spi-led" }' in text, "infrared drivers changed")
+        xiaomi.write_text(old.replace('\t{ .compatible = "ir-spi-xiaomi" },\n', both), encoding="utf-8")
+        # SPI also binds by driver name, so the LIRC driver must not be called "ir-spi" any more
+        main.write_text(text.replace(name, name.replace('"ir-spi"', '"ir-spi-led"')), encoding="utf-8")
+    else:
+        line = "obj-$(CONFIG_IR_SPI) += ir-spi.o\n"
+        e.require(text.count('\t{ .compatible = "ir-spi" },\n') == 1 and make.count(line) == 1,
+                  "infrared driver changed")
+        main.write_text(text.replace('\t{ .compatible = "ir-spi" },\n', both), encoding="utf-8")
+        makefile.write_text(make.replace(line, line[:-1] + " ir-spi-led.o\n"), encoding="utf-8")
+        (folder / "ir-spi-led.c").write_bytes((DATA / "ir-spi-led.c").read_bytes())
+    print("COMPAT: infrared drivers for the stock and the custom ROM device tree", flush=True)
+
+
+def check_hardware(label, image):
+    """Every hardware node that a driver has to serve has one in this Image."""
+    data, report = Path(image).read_bytes(), {}
+    for base in BASES:
+        names = (DATA / f"hardware-{base}.txt").read_text().split()
+        missing = [n for n in names if not re.search(rb"(?<![\w,.+-])" + re.escape(n.encode()) + rb"\0", data)]
+        e.require(not missing, f"{label} has no driver for {base} ROM hardware: " + ", ".join(missing))
+        report[base] = len(names)
+    print(f"COMPAT {label} hardware: " + " ".join(f"{b}={n}/{n}" for b, n in report.items()), flush=True)
+    return report
+
+
+def open_versions(package_kernel):
+    """The frozen packager locks the zip to Android 13; allow 13 to 17 (same Image, same check)."""
+    def wrapped(image, targets, result, work, public):
+        package = package_kernel(image, targets, result, work, public)
+        with zipfile.ZipFile(package) as z:
+            members = [(info, z.read(info)) for info in z.infolist()]
+        old, new = b"\nsupported.versions=13\n", f"\nsupported.versions={ANDROID_VERSIONS}\n".encode()
+        e.require([data.count(old) for info, data in members if info.filename == "anykernel.sh"] == [1],
+                  "Android version lock changed")
+        with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for info, data in members:
+                z.writestr(info, data.replace(old, new) if info.filename == "anykernel.sh" else data)
+        with zipfile.ZipFile(package) as z:
+            e.require(z.testzip() is None and new in z.read("anykernel.sh")
+                      and z.read("Image") == Path(image).read_bytes(), "invalid package after the version change")
+        result.update(package_sha256=e.digest(package), android_versions=ANDROID_VERSIONS)
+        e.write_json(Path(public) / "PACKAGE-STATUS.json", result)
+        print(f"PACKAGE {result['kernel']} accepts Android {ANDROID_VERSIONS}", flush=True)
+        return package
+    return wrapped
+
+
 def align_argv(src, config, values):
     argv = [Path(src) / "scripts/config", "--file", config]
     for key in ALIGN + (ALIGN_LTO if values.get("CONFIG_LTO_CLANG") == "y" else ()):
@@ -205,6 +276,7 @@ def compile_checked(compile_kernel):
                 show(report)
                 seen.append(report)
             return done
+        add_ir_drivers(state["source"])
         e.run = run
         try:
             image, result = compile_kernel(label, state, targets, work, jobs)
@@ -212,6 +284,7 @@ def compile_checked(compile_kernel):
             e.run = original
         e.require(len(seen) == 1, "compat gate did not run")
         e.require(e.digest(config) == seen[0]["config_sha256"], "configuration changed during the build")
+        seen[0]["hardware"] = check_hardware(label, image)
         result["compat_gate"] = seen[0]
         return image, result
     return wrapped
@@ -222,7 +295,9 @@ def verify_result(label, row):
     report = row.get("compat_gate")
     e.require(isinstance(report, dict) and report.get("kernel") == label, "missing compat gate result: " + label)
     e.require(set(report.get("gates", {})) == set(GATES) and set(report.get("bases", {})) == set(BASES)
-              and set(report["bases"].values()) <= {"PASS", "OPEN"}, "incomplete compat gate result: " + label)
+              and set(report["bases"].values()) <= {"PASS", "OPEN"}
+              and set(report.get("hardware", {})) == set(BASES)
+              and row.get("android_versions") == ANDROID_VERSIONS, "incomplete compat gate result: " + label)
 
 
 def main(argv=None):

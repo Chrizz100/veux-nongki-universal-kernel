@@ -578,6 +578,7 @@ def install_variant(device, variant):
                 row["warning_limit"] += fgp.WARNING_ALLOWANCE
             return cfg
         engine.config = config_with_room
+    engine.package_kernel = gate.open_versions(engine.package_kernel)
     # Stock + custom ROM config gate: aligns and checks the .config before anything is compiled.
     compile_kernel = gate.compile_checked(device.compat.compile_kernel)
 

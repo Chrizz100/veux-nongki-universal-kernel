@@ -51,12 +51,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|
 |-|-|-:|-:|-:|-|-|-|-|-|
-|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
-|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
-|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
-|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
-|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
-|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -90,7 +90,7 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
 1. Make sure the device is **VEUX (SM6375)**.
 2. Make sure the installed ROM/vendor environment is the supported **Android 13 stock ROM / stock vendor base**.
 3. Keep a known-good boot image or recovery / rollback method available.
-4. Download the matching **AnyKernel3 ZIP** or `boot.img`. The current builds are produced as artifacts by the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set (BakaSU 35157 / SUSFS 2.3.0, pre-KHush).
+4. Download the matching **AnyKernel3 ZIP** or `boot.img`. The ZIP keeps the ramdisk and device tree of your ROM (stock Android 13, custom ROMs with Android 13–17; custom ROMs are checked by configuration and drivers, not booted yet). `boot.img` contains the **stock** ramdisk: stock ROM only. The current builds are produced as artifacts by the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set (BakaSU 35157 / SUSFS 2.3.0, pre-KHush).
 5. Flash only the file matching the intended installation method.
 6. Reboot and verify:
 
