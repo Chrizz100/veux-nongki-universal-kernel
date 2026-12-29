@@ -29,7 +29,7 @@ void khush_hook_binder_ioctl_exit(const unsigned long *ctx_buf, size_t ctx_cap);
 
 bool khush_prio_should_hide(int which, int who);
 bool khush_ioprio_should_hide(int which, int who);
-long khush_writev_should_suppress(const struct iovec __user *vec, unsigned long vlen);
+long khush_writev_should_suppress(unsigned long fd, const struct iovec __user *vec, unsigned long vlen);
 long khush_handle_prctl(unsigned long arg2, unsigned long arg3, unsigned long arg4);
 #else
 static inline bool khush_vfs_should_hide_path(const struct path *path) { return false; }
@@ -46,7 +46,7 @@ static inline void khush_hook_binder_ioctl_enter(unsigned int cmd, unsigned long
 static inline void khush_hook_binder_ioctl_exit(const unsigned long *ctx_buf, size_t ctx_cap) {}
 static inline bool khush_prio_should_hide(int which, int who) { return false; }
 static inline bool khush_ioprio_should_hide(int which, int who) { return false; }
-static inline long khush_writev_should_suppress(const struct iovec __user *vec, unsigned long vlen) { return 0; }
+static inline long khush_writev_should_suppress(unsigned long fd, const struct iovec __user *vec, unsigned long vlen) { return 0; }
 static inline long khush_handle_prctl(unsigned long arg2, unsigned long arg3, unsigned long arg4) { return -EINVAL; }
 #endif
 

@@ -3,8 +3,10 @@
 #include <linux/version.h>
 #include <linux/init.h>
 #include <linux/fs.h>
+#include <linux/file.h>
 #include <linux/path.h>
 #include <linux/dcache.h>
+#include <linux/preempt.h>
 #include <linux/sched.h>
 #include <linux/cred.h>
 #include <linux/spinlock.h>
@@ -71,6 +73,7 @@ static inline long khush_intree_ctk(void *dst, const void *src, size_t n)
 
 static int arm64_intree_at_s1e0r(unsigned long va, phys_addr_t *pa_out)
 {
+    if (!(va & (1UL << 55))) va &= 0x00FFFFFFFFFFFFFFUL;
     unsigned long par = 0;
     unsigned long flags;
     local_irq_save(flags);
@@ -80,8 +83,29 @@ static int arm64_intree_at_s1e0r(unsigned long va, phys_addr_t *pa_out)
                      : "memory");
     local_irq_restore(flags);
     if (par & 1UL) return -1;
-    phys_addr_t pa_page = (phys_addr_t)(par & 0x0000FFFFFFFFF000ULL) & ~(phys_addr_t)(PAGE_SIZE - 1UL);
+    phys_addr_t pa_page = (phys_addr_t)(par & 0x000FFFFFFFFFF000ULL) & ~(phys_addr_t)(PAGE_SIZE - 1UL);
     *pa_out = pa_page | (phys_addr_t)(va & (PAGE_SIZE - 1UL));
+    return 0;
+}
+
+static noinline int khush_intree_verify_slice(unsigned long va, const void *kva,
+                                              const u8 u_anc[16], const u8 *orig, size_t chunk)
+{
+    unsigned long anc_va = va & ~15UL;
+    unsigned long delta = va - anc_va;
+    u8 k_anc[16];
+    if (khush_intree_cfk(k_anc, (const u8 *)kva - delta, sizeof(k_anc)) != 0) return -1;
+    if (memcmp(u_anc, k_anc, sizeof(k_anc)) != 0) return -1;
+
+    u8 check[64];
+    size_t pos = 0;
+    while (pos < chunk) {
+        size_t take = chunk - pos;
+        if (take > sizeof(check)) take = sizeof(check);
+        if (khush_intree_cfk(check, (const u8 *)kva + pos, take) != 0) return -1;
+        if (memcmp(check, orig + pos, take) != 0) return -1;
+        pos += take;
+    }
     return 0;
 }
 
@@ -90,33 +114,60 @@ int khush_os_write_ro_user(void *uaddr, const void *orig, const void *patch, siz
     if (!uaddr || !orig || !patch || n == 0 || n > KHUSH_MAX_PKG_LEN * 2) return -1;
     if (khush_os_copy_to_user(uaddr, patch, n) == 0) return 0;
 
+    struct {
+        unsigned long va;
+        void         *kva;
+        size_t        off;
+        size_t        chunk;
+        u8            u_anc[16];
+    } slices[2];
+    int nslices = 0;
+
     size_t done = 0;
     while (done < n) {
+        if (nslices >= 2) return -1;
         unsigned long va = (unsigned long)uaddr + done;
         size_t page_rem = PAGE_SIZE - (va & (PAGE_SIZE - 1UL));
         size_t chunk = n - done;
         if (chunk > page_rem) chunk = page_rem;
-        if (chunk > 256) chunk = 256;
-
-        phys_addr_t pa = 0;
-        if (arm64_intree_at_s1e0r(va, &pa) != 0) return -1;
-        if (!pfn_valid(pa >> PAGE_SHIFT)) return -1;
-        void *kva = phys_to_virt(pa);
-
         unsigned long anc_va = va & ~15UL;
-        unsigned long delta = va - anc_va;
-        u8 u_anc[16], k_anc[16];
-        if (khush_os_copy_from_user(u_anc, (const void *)anc_va, sizeof(u_anc)) != 0) return -1;
-        if (khush_intree_cfk(k_anc, (const u8 *)kva - delta, sizeof(k_anc)) != 0) return -1;
-        if (memcmp(u_anc, k_anc, sizeof(u_anc)) != 0) return -1;
-
-        u8 check[256];
-        if (khush_intree_cfk(check, kva, chunk) != 0) return -1;
-        if (memcmp(check, (const u8 *)orig + done, chunk) != 0) return -1;
-        if (khush_intree_ctk(kva, (const u8 *)patch + done, chunk) != 0) return -1;
+        if (khush_os_copy_from_user(slices[nslices].u_anc, (const void *)anc_va, 16U) != 0)
+            return -1;
+        slices[nslices].va = va;
+        slices[nslices].kva = NULL;
+        slices[nslices].off = done;
+        slices[nslices].chunk = chunk;
+        nslices++;
         done += chunk;
     }
-    return 0;
+
+    int rc = 0;
+    preempt_disable();
+    for (int s = 0; s < nslices; s++) {
+        phys_addr_t pa = 0;
+        if (arm64_intree_at_s1e0r(slices[s].va, &pa) != 0 || !pfn_valid(pa >> PAGE_SHIFT)) {
+            rc = -1;
+            break;
+        }
+        void *kva = phys_to_virt(pa);
+        if (khush_intree_verify_slice(slices[s].va, kva, slices[s].u_anc,
+                                      (const u8 *)orig + slices[s].off, slices[s].chunk) != 0) {
+            rc = -1;
+            break;
+        }
+        slices[s].kva = kva;
+    }
+    if (rc == 0) {
+        for (int s = 0; s < nslices; s++) {
+            if (khush_intree_ctk(slices[s].kva, (const u8 *)patch + slices[s].off,
+                                 slices[s].chunk) != 0) {
+                rc = -1;
+                break;
+            }
+        }
+    }
+    preempt_enable();
+    return rc;
 }
 #else
 int khush_os_write_ro_user(void *uaddr, const void *orig, const void *patch, size_t n)
@@ -158,7 +209,7 @@ bool khush_vfs_should_hide_path(const struct path *path)
     uint32_t wflags = khush_get_watch_flags(uid);
     if ((wflags & KHUSH_FLAG_VFS_STAT) == 0U) return false;
 
-    char buf[512];
+    char buf[384];
     char *res = d_path(path, buf, sizeof(buf));
     if (IS_ERR(res)) return false;
 
@@ -174,7 +225,8 @@ bool khush_vfs_should_hide_inode(const struct inode *inode)
     if (likely(!khush_gate_open(KHUSH_GATE_VFS_INO))) return false;
     uint32_t uid = cur_uid_u32();
     if (likely(!khush_fast_watch_possible(uid))) return false;
-    if (!inode || !inode->i_sb || g_khush.hidden_ino_count == 0) return false;
+    if (!inode || !inode->i_sb || __atomic_load_n(&g_khush.hidden_ino_count, __ATOMIC_RELAXED) == 0)
+        return false;
     uint32_t wflags = khush_get_watch_flags(uid);
     if ((wflags & KHUSH_FLAG_VFS_STAT) == 0U) return false;
 
@@ -283,16 +335,25 @@ bool khush_ioprio_should_hide(int which, int who)
     return khush_should_hide_prio(cur_uid_u32(), which, who, KHUSH_IOPRIO_WHO_USER) != 0;
 }
 
-long khush_writev_should_suppress(const struct iovec __user *vec, unsigned long vlen)
+long khush_writev_should_suppress(unsigned long fd, const struct iovec __user *vec, unsigned long vlen)
 {
-    if (likely(!khush_gate_open(KHUSH_GATE_VFS_LOGV) || g_khush.log_suppress_total <= 0))
+    if (likely(!khush_gate_open(KHUSH_GATE_VFS_LOGV) ||
+               __atomic_load_n(&g_khush.log_suppress_total, __ATOMIC_RELAXED) <= 0))
         return 0;
+    if (vlen < 3UL || vlen > 8UL) return 0;
+    uint32_t uid = cur_uid_u32();
+    if (likely(!khush_fast_watch_possible(uid))) return 0;
+    struct file *filp = fget_raw((unsigned int)fd);
+    if (!filp) return 0;
+    bool is_sock = file_inode(filp) && S_ISSOCK(file_inode(filp)->i_mode);
+    fput(filp);
+    if (!is_sock) return 0;
     int is_compat = 0;
 #ifdef CONFIG_COMPAT
     is_compat = in_compat_syscall() ? 1 : 0;
 #endif
     long fake_ret = 0;
-    if (khush_should_suppress_writev_ex(cur_uid_u32(), vec, (int)vlen, is_compat, &fake_ret))
+    if (khush_should_suppress_writev_ex(uid, vec, (int)vlen, is_compat, &fake_ret))
         return fake_ret;
     return 0;
 }

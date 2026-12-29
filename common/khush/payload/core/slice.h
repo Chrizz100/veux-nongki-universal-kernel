@@ -5,15 +5,17 @@
 #include "core.h"
 #include "parcel.h"
 
-#define KHUSH_SLICE_APPINFO     1
-#define KHUSH_SLICE_PKGINFO     2
-#define KHUSH_SLICE_RESOLVEINFO 3
-#define KHUSH_SLICE_MAX_ITEMS   256
-#define KHUSH_SLICE_WIN_SIZE    1024U
-#define KHUSH_SLICE_OVERLAP     384U
+#define KHUSH_SLICE_APPINFO      1
+#define KHUSH_SLICE_PKGINFO      2
+#define KHUSH_SLICE_RESOLVEINFO  3
+#define KHUSH_SLICE_LAUNCHER_ACT 4
+#define KHUSH_SLICE_MAX_ITEMS    176
+#define KHUSH_SLICE_WIN_SIZE    320U
+#define KHUSH_SLICE_OVERLAP     224U
+#define KHUSH_SLICE_MAX_SPAN    131068U
 #define KHUSH_RO_CHUNK          128U
-#define KHUSH_SLICE_HID_BIT     0x80000000U
-#define KHUSH_SLICE_OFF_MASK    0x7FFFFFFFU
+#define KHUSH_SLICE_HID_BIT     0x8000U
+#define KHUSH_SLICE_OFF_MASK    0x7FFFU
 
 __attribute__((__noinline__))
 static int khush_ro_write_bytes(uint64_t uaddr, const void *src, uint32_t len)
@@ -186,7 +188,7 @@ static int slice_parse_pkg_item_hdr(const uint8_t *b, uint32_t off, uint32_t end
         uint32_t banner = khush_read_u32(b, mq);
         int32_t show_user = (int32_t)khush_read_u32(b, mq + 4U);
         if (banner != 0U && (banner >> 24) == 0U) return 0;
-        if (show_user != -10000 && (show_user < 0 || show_user > 999)) return 0;
+        if (show_user != -10000 && (show_user < -3 || show_user > 9999)) return 0;
     } else if (!(mlen > 0 && mq + 4U <= end && khush_read_u32(b, mq) == 0x4C444E42U)) {
         return 0;
     }
@@ -196,6 +198,7 @@ static int slice_parse_pkg_item_hdr(const uint8_t *b, uint32_t off, uint32_t end
     return 1;
 }
 
+__attribute__((__noinline__))
 static int slice_is_appinfo_start(const uint8_t *b, uint32_t off, uint32_t end,
                                   uint32_t *pkg_off_out, uint32_t *pkg_len_out, int *is_u16_out)
 {
@@ -204,6 +207,7 @@ static int slice_is_appinfo_start(const uint8_t *b, uint32_t off, uint32_t end,
     return slice_parse_pkg_item_hdr(b, off + 8U, end, 1, pkg_off_out, pkg_len_out, is_u16_out);
 }
 
+__attribute__((__noinline__))
 static int slice_is_pkginfo_start(const uint8_t *b, uint32_t off, uint32_t end,
                                   uint32_t *pkg_off_out, uint32_t *pkg_len_out, int *is_u16_out)
 {
@@ -253,6 +257,15 @@ static int slice_is_pkginfo_start(const uint8_t *b, uint32_t off, uint32_t end,
             break;
         }
     }
+    if (!app_ok && cur + 28U <= end && khush_read_u32(b, cur + 4U) == 0U) {
+        /* PackageInfo with null applicationInfo (APEX / archived packages on Android 15-17):
+         * sharedUserLabel(4) + appInfo=0(4) + firstInstallTime(8) + lastUpdateTime(8) + gidsLen(4). */
+        uint64_t fit = (uint64_t)khush_read_u32(b, cur + 8U) |
+                       ((uint64_t)khush_read_u32(b, cur + 12U) << 32);
+        int32_t gids_len = (int32_t)khush_read_u32(b, cur + 24U);
+        if ((fit == 0ULL || fit >= 946684800000ULL) && gids_len >= -1 && gids_len <= 64)
+            app_ok = 1;
+    }
     if (!app_ok) return 0;
     if (pkg_off_out) *pkg_off_out = po;
     if (pkg_len_out) *pkg_len_out = pl;
@@ -260,6 +273,7 @@ static int slice_is_pkginfo_start(const uint8_t *b, uint32_t off, uint32_t end,
     return 1;
 }
 
+__attribute__((__noinline__))
 static int slice_is_resolveinfo_start(const uint8_t *b, uint32_t off, uint32_t end,
                                       uint32_t *pkg_off_out, uint32_t *pkg_len_out, int *is_u16_out)
 {
@@ -267,6 +281,16 @@ static int slice_is_resolveinfo_start(const uint8_t *b, uint32_t off, uint32_t e
     if (khush_read_u32(b, off) != 1U) return 0;
     uint32_t ctype = khush_read_u32(b, off + 4U);
     if (ctype < 1U || ctype > 3U) return 0;
+    return slice_parse_pkg_item_hdr(b, off + 8U, end, 0, pkg_off_out, pkg_len_out, is_u16_out);
+}
+
+/* LauncherActivityInfoInternal: present(1) + mActivityInfo_present(1) + PackageItemInfo(...) */
+__attribute__((__noinline__))
+static int slice_is_launcher_act_start(const uint8_t *b, uint32_t off, uint32_t end,
+                                       uint32_t *pkg_off_out, uint32_t *pkg_len_out, int *is_u16_out)
+{
+    if (off + 44U > end) return 0;
+    if (khush_read_u32(b, off) != 1U || khush_read_u32(b, off + 4U) != 1U) return 0;
     return slice_parse_pkg_item_hdr(b, off + 8U, end, 0, pkg_off_out, pkg_len_out, is_u16_out);
 }
 
@@ -288,10 +312,98 @@ static inline int khush_skip_reply_headers(uint64_t data_uaddr, uint32_t data_si
     return 0;
 }
 
+static int slice_u_skip_str(uint64_t data_uaddr, uint32_t end_off, uint32_t off,
+                            int is_u16, int nullable, uint32_t *next_out)
+{
+    uint32_t raw = 0U;
+    if (khush_u_read_u32(data_uaddr, end_off, off, &raw) != 0) return -1;
+    int32_t slen = (int32_t)raw;
+    if (slen == -1) {
+        if (!nullable) return -1;
+        *next_out = off + 4U;
+        return 0;
+    }
+    if (slen < 0 || (uint32_t)slen > 256U) return -1;
+    uint32_t len = (uint32_t)slen;
+    uint32_t step = is_u16 ? 2U : 1U;
+    uint32_t next = off + 4U + khush_align4((len + 1U) * step);
+    if (next > end_off) return -1;
+    uint16_t term16 = 0U;
+    uint8_t term8 = 0U;
+    if (is_u16) {
+        if (khush_os_copy_from_user(&term16,
+                (const void *)(uintptr_t)(data_uaddr + off + 4U + len * 2U), 2U) != 0 ||
+            term16 != 0U)
+            return -1;
+    } else {
+        if (khush_os_copy_from_user(&term8,
+                (const void *)(uintptr_t)(data_uaddr + off + 4U + len), 1U) != 0 ||
+            term8 != 0U)
+            return -1;
+    }
+    *next_out = next;
+    return 0;
+}
+
+/* Fallback for PackageInfo items with many splitNames whose header spills past KHUSH_SLICE_WIN_SIZE. */
 __attribute__((__noinline__))
-static int khush_scan_slice_window(uint64_t data_uaddr, uint32_t pos, uint32_t end_off,
+static int slice_is_pkginfo_start_user(uint64_t data_uaddr, uint32_t abs_o, uint32_t end_off,
+                                       uint32_t pkg_next_rel, int is_u16)
+{
+    uint32_t cur = abs_o + pkg_next_rel;
+    uint32_t raw = 0U;
+    if (khush_u_read_u32(data_uaddr, end_off, cur, &raw) != 0) return 0;
+    int32_t nsplits = (int32_t)raw;
+    cur += 4U;
+    if (nsplits < -1 || nsplits > 64) return 0;
+    for (int32_t i = 0; i < nsplits; i++) {
+        if (slice_u_skip_str(data_uaddr, end_off, cur, is_u16, 1, &cur) != 0) return 0;
+    }
+    if (cur + 8U > end_off) return 0;
+    cur += 8U;
+    if (slice_u_skip_str(data_uaddr, end_off, cur, is_u16, 1, &cur) != 0) return 0;
+    if (cur + 8U > end_off) return 0;
+    cur += 4U;
+    if (khush_u_read_u32(data_uaddr, end_off, cur, &raw) != 0) return 0;
+    int32_t nrev = (int32_t)raw;
+    cur += 4U;
+    if (nrev < -1 || nrev > 64) return 0;
+    if (nrev != nsplits && !(nrev == -1 && nsplits <= 0) && !(nsplits == -1 && nrev <= 0))
+        return 0;
+    if (nrev > 0) {
+        if (cur + (uint32_t)nrev * 4U > end_off) return 0;
+        cur += (uint32_t)nrev * 4U;
+    }
+    if (slice_u_skip_str(data_uaddr, end_off, cur, is_u16, 1, &cur) != 0) return 0;
+    if (cur + 8U > end_off) return 0;
+
+    uint32_t tlen = end_off - cur;
+    if (tlen > 192U) tlen = 192U;
+    uint8_t tail[192];
+    if (khush_os_copy_from_user(tail, (const void *)(uintptr_t)(data_uaddr + cur), tlen) != 0)
+        return 0;
+    uint32_t shared_lbl = khush_read_u32(tail, 0U);
+    if (shared_lbl != 0U && (shared_lbl >> 24) == 0U) return 0;
+    for (uint32_t delta = 4U; delta <= 12U && delta + 40U <= tlen; delta += 4U) {
+        if (khush_read_u32(tail, delta) == 1U &&
+            slice_is_appinfo_start(tail, delta, tlen, NULL, NULL, NULL))
+            return 1;
+    }
+    if (tlen >= 28U && khush_read_u32(tail, 4U) == 0U) {
+        uint64_t fit = (uint64_t)khush_read_u32(tail, 8U) |
+                       ((uint64_t)khush_read_u32(tail, 12U) << 32);
+        int32_t gids_len = (int32_t)khush_read_u32(tail, 24U);
+        if ((fit == 0ULL || fit >= 946684800000ULL) && gids_len >= -1 && gids_len <= 64)
+            return 1;
+    }
+    return 0;
+}
+
+__attribute__((__noinline__))
+static int khush_scan_slice_window(uint64_t data_uaddr, uint32_t start_off,
+                                   uint32_t pos, uint32_t end_off,
                                    int slice_kind, uint32_t wflags, uint64_t self_key,
-                                   uint32_t *offs, uint32_t *nitems, uint32_t *hidden_cnt,
+                                   uint16_t *rel_offs, uint32_t *nitems, uint32_t *hidden_cnt,
                                    uint32_t *last_abs_off, int *have_last,
                                    uint32_t *chunk_out)
 {
@@ -308,19 +420,32 @@ static int khush_scan_slice_window(uint64_t data_uaddr, uint32_t pos, uint32_t e
     for (uint32_t o = 0; o + 40U <= chunk && o < scan_limit && *nitems < KHUSH_SLICE_MAX_ITEMS; o += 4U) {
         uint32_t abs_o = pos + o;
         if (*have_last && abs_o <= *last_abs_off) continue;
+        if (abs_o < start_off || ((abs_o - start_off) & 3U) != 0U) continue;
+        uint32_t delta4 = (abs_o - start_off) >> 2;
+        if (delta4 > KHUSH_SLICE_OFF_MASK) continue;
         uint32_t po = 0, pl = 0;
         int is_u16 = 0;
         int hit = 0;
         if (slice_kind == KHUSH_SLICE_APPINFO)
             hit = slice_is_appinfo_start(win, o, chunk, &po, &pl, &is_u16);
-        else if (slice_kind == KHUSH_SLICE_PKGINFO)
+        else if (slice_kind == KHUSH_SLICE_PKGINFO) {
             hit = slice_is_pkginfo_start(win, o, chunk, &po, &pl, &is_u16);
+            if (!hit && pos + chunk < end_off && khush_read_u32(win, o) == 1U) {
+                int p = slice_parse_str_any(win, o + 4U, chunk, 0, 1, &po, &pl, &is_u16);
+                if (p > 0) {
+                    hit = slice_is_pkginfo_start_user(data_uaddr, abs_o, end_off,
+                                                      (uint32_t)p - o, is_u16);
+                }
+            }
+        }
         else if (slice_kind == KHUSH_SLICE_RESOLVEINFO)
             hit = slice_is_resolveinfo_start(win, o, chunk, &po, &pl, &is_u16);
+        else if (slice_kind == KHUSH_SLICE_LAUNCHER_ACT)
+            hit = slice_is_launcher_act_start(win, o, chunk, &po, &pl, &is_u16);
         if (!hit) continue;
         int m = is_u16 ? khush_is_pkg_hidden_for_u16(wflags, self_key, (const uint16_t *)(win + po), pl)
                        : khush_is_pkg_hidden_for_u8(wflags, self_key, win + po, pl);
-        offs[*nitems] = (abs_o & KHUSH_SLICE_OFF_MASK) | (m ? KHUSH_SLICE_HID_BIT : 0U);
+        rel_offs[*nitems] = (uint16_t)(delta4 | (m ? KHUSH_SLICE_HID_BIT : 0U));
         if (m) (*hidden_cnt)++;
         (*nitems)++;
         *last_abs_off = abs_o;
@@ -331,18 +456,22 @@ static int khush_scan_slice_window(uint64_t data_uaddr, uint32_t pos, uint32_t e
     return 0;
 }
 
+typedef void (*khush_slice_sanitize_fn)(uint64_t data_uaddr, uint64_t data_size,
+                                        uint32_t wflags, uint64_t self_key);
+
 __attribute__((__noinline__))
 static int khush_excise_slice_range(uint64_t data_uaddr, uint32_t start_off, uint32_t end_off,
                                     int slice_kind, uint32_t wflags, uint64_t self_key,
+                                    uint32_t max_excise, khush_slice_sanitize_fn sanitize_fn,
                                     uint32_t *new_end_out, uint32_t *survived_out,
                                     uint32_t *removed_out)
 {
     *new_end_out = end_off;
     *survived_out = 0;
     *removed_out = 0;
-    if (end_off <= start_off || (end_off - start_off) > (256U * 1024U)) return -1;
+    if (end_off <= start_off || (end_off - start_off) > KHUSH_SLICE_MAX_SPAN) return -1;
 
-    uint32_t offs[KHUSH_SLICE_MAX_ITEMS];
+    uint16_t rel_offs[KHUSH_SLICE_MAX_ITEMS];
     uint32_t nitems = 0;
     uint32_t hidden_cnt = 0;
     uint32_t last_abs_off = 0;
@@ -351,15 +480,15 @@ static int khush_excise_slice_range(uint64_t data_uaddr, uint32_t start_off, uin
     uint32_t pos = start_off;
     while (pos < end_off && nitems < KHUSH_SLICE_MAX_ITEMS) {
         uint32_t chunk = 0;
-        if (khush_scan_slice_window(data_uaddr, pos, end_off, slice_kind, wflags, self_key,
-                                    offs, &nitems, &hidden_cnt, &last_abs_off, &have_last,
-                                    &chunk) != 0)
+        if (khush_scan_slice_window(data_uaddr, start_off, pos, end_off, slice_kind,
+                                    wflags, self_key, rel_offs, &nitems, &hidden_cnt,
+                                    &last_abs_off, &have_last, &chunk) != 0)
             return -1;
         if (pos + chunk >= end_off) break;
         pos += (KHUSH_SLICE_WIN_SIZE - KHUSH_SLICE_OVERLAP);
     }
 
-    if (nitems == 0 || (offs[0] & KHUSH_SLICE_OFF_MASK) != start_off ||
+    if (nitems == 0 || (rel_offs[0] & KHUSH_SLICE_OFF_MASK) != 0U ||
         nitems >= KHUSH_SLICE_MAX_ITEMS)
         return -1;
 
@@ -372,9 +501,12 @@ static int khush_excise_slice_range(uint64_t data_uaddr, uint32_t start_off, uin
     uint32_t survived = 0;
     uint32_t removed = 0;
     for (uint32_t k = 0; k < nitems; k++) {
-        uint32_t cur_off = offs[k] & KHUSH_SLICE_OFF_MASK;
-        uint32_t item_end = (k + 1U < nitems) ? (offs[k + 1U] & KHUSH_SLICE_OFF_MASK) : end_off;
-        if (offs[k] & KHUSH_SLICE_HID_BIT) {
+        uint32_t cur_off = start_off + ((uint32_t)(rel_offs[k] & KHUSH_SLICE_OFF_MASK) << 2);
+        uint32_t item_end = (k + 1U < nitems)
+                          ? (start_off + ((uint32_t)(rel_offs[k + 1U] & KHUSH_SLICE_OFF_MASK) << 2))
+                          : end_off;
+        int is_hid = (rel_offs[k] & KHUSH_SLICE_HID_BIT) != 0U;
+        if (is_hid && removed < max_excise) {
             removed++;
             continue;
         }
@@ -383,6 +515,11 @@ static int khush_excise_slice_range(uint64_t data_uaddr, uint32_t start_off, uin
             if (khush_ro_memmove_left(data_uaddr + write_pos,
                                       data_uaddr + cur_off, item_len) != 0)
                 return -1;
+        }
+        if (is_hid && sanitize_fn) {
+            /* Budget exhausted (Android 14+): sanitize in-place to keep item count exact
+             * and avoid BadParcelableException from dead_target. */
+            sanitize_fn(data_uaddr + write_pos, item_len, wflags, self_key);
         }
         write_pos += item_len;
         survived++;
@@ -403,8 +540,8 @@ static int khush_null_single_resolveinfo(uint64_t data_uaddr, uint32_t data_size
     if (khush_skip_reply_headers(data_uaddr, data_size, &base_off) != 0) return -1;
     uint32_t rem = data_size - base_off;
     if (rem < 48U) return -1;
-    uint32_t scan = (rem > 512U) ? 512U : rem;
-    uint8_t buf[512];
+    uint32_t scan = (rem > 384U) ? 384U : rem;
+    uint8_t buf[384];
     if (khush_os_copy_from_user(buf, (const void *)(uintptr_t)(data_uaddr + base_off), scan) != 0)
         return -1;
     if (khush_read_u32(buf, 0) != 0U || khush_read_u32(buf, 4) == 0U) return 0;
@@ -442,6 +579,7 @@ static uint32_t u32_to_dec(uint32_t val, char *out, uint32_t cap)
     return w;
 }
 
+__attribute__((__noinline__))
 static int replace_u16_ascii_token(uint64_t msg_uaddr, const uint8_t *buf, uint32_t mbase,
                                    uint32_t mchars, const char *needle, const char *repl,
                                    uint32_t tlen)
@@ -475,8 +613,8 @@ static int khush_restore_exception_reply(uint64_t data_uaddr, uint32_t data_size
     if (khush_skip_reply_headers(data_uaddr, data_size, &base_off) != 0) return 0;
     uint32_t rem = data_size - base_off;
     if (rem < 12U) return 0;
-    uint32_t scan = (rem > 512U) ? 512U : rem;
-    uint8_t buf[512];
+    uint32_t scan = (rem > 320U) ? 320U : rem;
+    uint8_t buf[320];
     if (khush_os_copy_from_user(buf, (const void *)(uintptr_t)(data_uaddr + base_off), scan) != 0)
         return 0;
     if (khush_read_u32(buf, 0) == 0U) return 0;
@@ -536,11 +674,10 @@ static int khush_restore_str16_array_reply(uint64_t data_uaddr, uint32_t data_si
             for (uint32_t j = 0; j < arr_n; j++) {
                 if (ef->arr_items[j].elem_idx == (uint16_t)i &&
                     ef->arr_items[j].len == (uint8_t)ref.count) {
-                    uint16_t orig_u16[KHUSH_MAX_PKG_LEN];
                     if (khush_get_hidden_or_iso_u16(ef->arr_items[j].pkg_idx,
                                                     ef->arr_items[j].iso_off,
-                                                    ref.count, orig_u16) == 0 &&
-                        khush_ro_write_bytes(data_uaddr + ref.data_offset, orig_u16,
+                                                    ref.count, sbuf) == 0 &&
+                        khush_ro_write_bytes(data_uaddr + ref.data_offset, sbuf,
                                              ref.count * 2U) == 0) {
                         fixed = 1;
                     }

@@ -99,7 +99,7 @@ void khush_trace_init(void)
 void khush_trace_clear(void)
 {
     unsigned long f = khush_os_lock(&g_khush_trace.lock);
-    g_khush_trace.next_seq = 0U;
+    __atomic_store_n(&g_khush_trace.next_seq, 0U, __ATOMIC_RELAXED);
     khush_bzero(g_khush_trace.ring, sizeof(g_khush_trace.ring));
     khush_os_unlock(&g_khush_trace.lock, f);
 }
@@ -133,7 +133,8 @@ void khush_trace_push(uint8_t cat, uint8_t act, uint32_t uid,
     }
 
     unsigned long f = khush_os_lock(&g_khush_trace.lock);
-    uint32_t seq = g_khush_trace.next_seq++;
+    uint32_t seq = __atomic_load_n(&g_khush_trace.next_seq, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush_trace.next_seq, seq + 1U, __ATOMIC_RELAXED);
     ev.seq = seq;
     khush_memcpy(&g_khush_trace.ring[seq & KHUSH_TRACE_MASK], &ev, sizeof(ev));
     khush_os_unlock(&g_khush_trace.lock, f);
@@ -180,69 +181,77 @@ static size_t format_trace_line(char *dst, size_t cap, const struct khush_trace_
 
 static long format_trace(const char *arg, char *out, size_t cap)
 {
-    if (!out || cap < 32U) return -1;
+    if (!out || cap < 36U) return -1;
     uint32_t want = 0U;
     (void)parse_u32(arg, &want);
 
-    struct khush_trace_ev batch[6];
-    uint32_t got = 0U, dropped = 0U;
+    const size_t hdr_reserve = 34U;
+    size_t body_cap = cap - hdr_reserve;
+    if (body_cap > 464U) body_cap = 464U;
 
-    unsigned long f = khush_os_lock(&g_khush_trace.lock);
-    uint32_t head = g_khush_trace.next_seq;
-    uint32_t oldest = (head > KHUSH_TRACE_SLOTS) ? (head - KHUSH_TRACE_SLOTS) : 0U;
-    if (want < oldest) {
-        dropped = oldest - want;
-        want = oldest;
-    }
-    while (got < 6U && want < head) {
-        khush_memcpy(&batch[got], &g_khush_trace.ring[want & KHUSH_TRACE_MASK], sizeof(batch[0]));
-        got++;
-        want++;
-    }
-    khush_os_unlock(&g_khush_trace.lock, f);
+    uint32_t head = 0U, dropped = 0U, first_seq = 0U, emitted = 0U;
+    size_t blen = 0U;
 
-    if (got == 0U) {
+    for (uint32_t i = 0; i < 6U; i++) {
+        struct khush_trace_ev ev;
+        int got_one = 0;
+        unsigned long f = khush_os_lock(&g_khush_trace.lock);
+        uint32_t cur_head = __atomic_load_n(&g_khush_trace.next_seq, __ATOMIC_RELAXED);
+        uint32_t oldest = (cur_head > KHUSH_TRACE_SLOTS) ? (cur_head - KHUSH_TRACE_SLOTS) : 0U;
+        if (i == 0U) {
+            head = cur_head;
+            if (want < oldest) {
+                dropped = oldest - want;
+                want = oldest;
+            }
+        }
+        if (want >= oldest && want < cur_head) {
+            khush_memcpy(&ev, &g_khush_trace.ring[want & KHUSH_TRACE_MASK], sizeof(ev));
+            if (ev.seq == want) {
+                got_one = 1;
+                want++;
+            }
+        }
+        khush_os_unlock(&g_khush_trace.lock, f);
+        if (!got_one) break;
+
+        char line[120];
+        size_t llen = format_trace_line(line, sizeof(line), &ev);
+        if (blen + llen + 1U > body_cap) {
+            if (emitted == 0U && body_cap > 2U) {
+                first_seq = ev.seq;
+                khush_memcpy(out + hdr_reserve, line, body_cap - 2U);
+                out[hdr_reserve + body_cap - 2U] = '\n';
+                blen = body_cap - 1U;
+                emitted = 1U;
+            }
+            break;
+        }
+        if (emitted == 0U) first_seq = ev.seq;
+        khush_memcpy(out + hdr_reserve + blen, line, llen);
+        blen += llen;
+        emitted++;
+    }
+
+    if (emitted == 0U) {
         size_t n = put_str(out, 0, cap, "eof seq=");
         (void)put_u64(out, n, cap, head);
         return 0;
     }
 
-    char body[464];
-    size_t blen = 0U;
-    uint32_t emitted = 0U;
-    size_t body_cap = (cap > 48U) ? (cap - 48U) : 0U;
-    if (body_cap > sizeof(body)) body_cap = sizeof(body);
-
-    for (uint32_t i = 0; i < got; i++) {
-        char line[120];
-        size_t llen = format_trace_line(line, sizeof(line), &batch[i]);
-        if (blen + llen + 1U > body_cap) {
-            if (emitted == 0U) {
-                if (body_cap > 2U) {
-                    khush_memcpy(body, line, body_cap - 2U);
-                    body[body_cap - 2U] = '\n';
-                    body[body_cap - 1U] = '\0';
-                    blen = body_cap - 1U;
-                    emitted = 1U;
-                }
-            }
-            break;
-        }
-        khush_memcpy(body + blen, line, llen);
-        blen += llen;
-        body[blen] = '\0';
-        emitted++;
-    }
-
-    uint32_t next_out = batch[0].seq + emitted;
-    size_t n = put_str(out, 0, cap, "next=");
-    n = put_u64(out, n, cap, next_out);
+    char hdr[36];
+    size_t hlen = put_str(hdr, 0, sizeof(hdr), "next=");
+    hlen = put_u64(hdr, hlen, sizeof(hdr), first_seq + emitted);
     if (dropped > 0U) {
-        n = put_str(out, n, cap, " drop=");
-        n = put_u64(out, n, cap, dropped);
+        hlen = put_str(hdr, hlen, sizeof(hdr), " drop=");
+        hlen = put_u64(hdr, hlen, sizeof(hdr), dropped);
     }
-    n = put_str(out, n, cap, "\n");
-    (void)put_str(out, n, cap, body);
+    hlen = put_str(hdr, hlen, sizeof(hdr), "\n");
+    if (hlen > hdr_reserve) hlen = hdr_reserve;
+
+    for (size_t k = 0; k < blen; k++) out[hlen + k] = out[hdr_reserve + k];
+    khush_memcpy(out, hdr, hlen);
+    out[hlen + blen] = '\0';
     return 0;
 }
 #endif
@@ -297,14 +306,22 @@ static long format_status(char *out, size_t cap)
     for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
         uint64_t v = 0;
         if (fields[i].size == 8) {
-            khush_memcpy(&v, base + fields[i].off, 8U);
+            v = __atomic_load_n((const uint64_t *)(base + fields[i].off), __ATOMIC_RELAXED);
         } else {
-            uint32_t v32 = 0;
-            khush_memcpy(&v32, base + fields[i].off, 4U);
-            v = v32;
+            v = __atomic_load_n((const uint32_t *)(base + fields[i].off), __ATOMIC_RELAXED);
         }
         n = put_str(out, n, cap, fields[i].key);
         n = put_u64(out, n, cap, v);
+    }
+    uint32_t sdk = __atomic_load_n(&g_khush.sdk_int, __ATOMIC_RELAXED);
+    if (sdk > 0U) {
+        n = put_str(out, n, cap, " sdk=");
+        n = put_u64(out, n, cap, sdk);
+    }
+    uint64_t drops = __atomic_load_n(&g_khush.stats.policy_drops, __ATOMIC_RELAXED);
+    if (drops > 0ULL) {
+        n = put_str(out, n, cap, " drops=");
+        n = put_u64(out, n, cap, drops);
     }
 #ifdef KHUSH_DEBUG
     n = put_str(out, n, cap, " debug=1 trace_seq=");
@@ -359,12 +376,15 @@ long khush_ctl_exec(const char *cmdline, char *out, size_t cap)
     }
 
     static const struct { const char *name; void (*fn)(void); } void_cmds[] = {
-        { "tx_begin",    khush_policy_tx_begin },
-        { "tx_commit",   khush_policy_tx_commit },
-        { "tx_abort",    khush_policy_tx_abort },
-        { "clear",       khush_policy_clear },
-        { "reset_codes", khush_policy_reset_codes },
-        { "clear_ino",   khush_policy_ino_clear },
+        { "tx_begin",     khush_policy_tx_begin },
+        { "tx_commit",    khush_policy_tx_commit },
+        { "tx_abort",     khush_policy_tx_abort },
+        { "clear",        khush_policy_clear },
+        { "codes_begin",  khush_policy_codes_begin },
+        { "codes_commit", khush_policy_codes_commit },
+        { "codes_abort",  khush_policy_codes_abort },
+        { "reset_codes",  khush_policy_reset_codes },
+        { "clear_ino",    khush_policy_ino_clear },
     };
     for (size_t i = 0; i < sizeof(void_cmds) / sizeof(void_cmds[0]); i++) {
         if (khush_strcmp(cmd, void_cmds[i].name) == 0) {
@@ -401,14 +421,22 @@ long khush_ctl_exec(const char *cmdline, char *out, size_t cap)
         uint32_t v = 1;
         if (!parse_u32(p, &v)) { set_reply(out, cap, "err: enable <0|1>"); return -1; }
         khush_policy_set_enabled(v ? 1 : 0);
-        set_reply(out, cap, g_khush.enabled ? "ok: 1" : "ok: 0");
+        set_reply(out, cap, __atomic_load_n(&g_khush.enabled, __ATOMIC_RELAXED) ? "ok: 1" : "ok: 0");
+        return 0;
+    }
+
+    if (khush_strcmp(cmd, "sdk") == 0) {
+        uint32_t v = 0;
+        if (!parse_u32(p, &v)) { set_reply(out, cap, "err: sdk <api>"); return -1; }
+        khush_policy_set_sdk(v);
+        set_reply(out, cap, "ok");
         return 0;
     }
 
     if (khush_strcmp(cmd, "intent_ext") == 0) {
         uint32_t v = 1;
         if (!parse_u32(p, &v)) { set_reply(out, cap, "err: intent_ext <0|1>"); return -1; }
-        g_khush.intent_ext_flags = v ? 1 : 0;
+        __atomic_store_n(&g_khush.intent_ext_flags, v ? 1 : 0, __ATOMIC_RELEASE);
         set_reply(out, cap, "ok");
         return 0;
     }
@@ -416,7 +444,7 @@ long khush_ctl_exec(const char *cmdline, char *out, size_t cap)
     if (khush_strcmp(cmd, "uri_flat") == 0) {
         uint32_t v = 1;
         if (!parse_u32(p, &v)) { set_reply(out, cap, "err: uri_flat <0|1>"); return -1; }
-        g_khush.intent_uri_flat = v ? 1 : 0;
+        __atomic_store_n(&g_khush.intent_uri_flat, v ? 1 : 0, __ATOMIC_RELEASE);
         set_reply(out, cap, "ok");
         return 0;
     }

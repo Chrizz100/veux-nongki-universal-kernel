@@ -12,7 +12,7 @@
 #include "core.h"
 
 #define KHUSH_PARCEL_SYST_HEADER 0x53595354U
-#define KHUSH_PARCEL_MAX_SCAN    512U
+#define KHUSH_PARCEL_MAX_SCAN    352U
 #define KHUSH_INTENT_MAX_SCAN    4096U
 
 struct khush_str_ref {
@@ -244,10 +244,11 @@ static inline int khush_u_skip_uri_part(uint64_t base, uint32_t total, uint32_t 
     return 0;
 }
 
-static inline int khush_parcel_parse_intent_user_ex(uint64_t base, uint32_t data_size,
-                                                    uint32_t off, int has_ext_flags,
-                                                    int uri_flat,
-                                                    struct khush_intent_targets *out)
+static __attribute__((__noinline__, __unused__))
+int khush_parcel_parse_intent_user_ex(uint64_t base, uint32_t data_size,
+                                      uint32_t off, int has_ext_flags,
+                                      int uri_flat,
+                                      struct khush_intent_targets *out)
 {
     khush_bzero(out, sizeof(*out));
     uint32_t limit = (data_size > KHUSH_INTENT_MAX_SCAN) ? KHUSH_INTENT_MAX_SCAN : data_size;

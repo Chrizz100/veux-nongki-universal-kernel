@@ -90,6 +90,24 @@ __attribute__((weak)) int khush_os_probes_synced(void)
     return 1;
 }
 
+static inline void khush_cpu_relax(void)
+{
+#if defined(__aarch64__)
+    __asm__ volatile("yield" ::: "memory");
+#else
+    __asm__ volatile("" ::: "memory");
+#endif
+}
+
+__attribute__((weak)) void khush_os_relax(void)
+{
+    for (uint32_t i = 0; i < 64U; i++) khush_cpu_relax();
+}
+
+__attribute__((weak)) void khush_binder_clear_sessions(void)
+{
+}
+
 static inline uint32_t dir_tid_hash(uint32_t tid)
 {
     return khush_hash32(tid) & (KHUSH_DIR_SLOTS - 1U);
@@ -165,31 +183,67 @@ int khush_iso_pool_contains_key(const struct khush_policy_bank *b, uint64_t key)
 uint32_t khush_policy_bank_acquire(void)
 {
     for (;;) {
-        uint32_t idx = __atomic_load_n(&g_khush.pol_active, __ATOMIC_ACQUIRE) & 1U;
-        __atomic_add_fetch(&g_khush.bank_readers[idx], 1, __ATOMIC_ACQ_REL);
-        if ((__atomic_load_n(&g_khush.pol_active, __ATOMIC_ACQUIRE) & 1U) == idx)
+        uint32_t idx = __atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U;
+        __atomic_add_fetch(&g_khush.bank_readers[idx], 1, __ATOMIC_SEQ_CST);
+        if ((__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) == idx)
             return idx;
-        __atomic_sub_fetch(&g_khush.bank_readers[idx], 1, __ATOMIC_RELEASE);
+        __atomic_sub_fetch(&g_khush.bank_readers[idx], 1, __ATOMIC_SEQ_CST);
     }
 }
 
 void khush_policy_bank_release(uint32_t idx)
 {
-    __atomic_sub_fetch(&g_khush.bank_readers[idx & 1U], 1, __ATOMIC_RELEASE);
+    __atomic_sub_fetch(&g_khush.bank_readers[idx & 1U], 1, __ATOMIC_SEQ_CST);
 }
 
-static void wait_bank_idle_locked(uint32_t dst)
+/*
+ * Wait until bank `dst` has zero active readers.
+ * Returns:
+ *   0  -> bank `dst` is idle and g_khush.lock is held.
+ *   1  -> pol_active flipped to `dst` while lock was dropped; caller must retry.
+ *  -1  -> timed out waiting for stuck readers; caller must NOT touch bank `dst`.
+ */
+static int wait_bank_idle_locked(uint32_t dst, unsigned long *flags_io)
 {
     uint32_t idx = dst & 1U;
-    for (uint32_t spins = 0; spins < 10000U; spins++) {
-        if (__atomic_load_n(&g_khush.bank_readers[idx], __ATOMIC_ACQUIRE) <= 0)
-            return;
-#if defined(__aarch64__)
-        __asm__ volatile("yield" ::: "memory");
-#else
-        __asm__ volatile("" ::: "memory");
-#endif
+    for (uint32_t spins = 0; spins < 1024U; spins++) {
+        if (__atomic_load_n(&g_khush.bank_readers[idx], __ATOMIC_SEQ_CST) <= 0)
+            return 0;
+        khush_cpu_relax();
     }
+    if (!flags_io) return -1;
+
+#if defined(__aarch64__)
+    uint64_t freq = 0ULL, start = 0ULL;
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+    __asm__ volatile("mrs %0, cntvct_el0" : "=r"(start));
+    uint64_t budget = (freq >= 20ULL) ? (freq / 20ULL) : 0ULL; /* ~50 ms */
+    for (uint32_t round = 0; round < 500000U; round++) {
+        khush_os_unlock(&g_khush.lock, *flags_io);
+        khush_os_relax();
+        *flags_io = khush_os_lock(&g_khush.lock);
+        if ((__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) == idx)
+            return 1;
+        if (__atomic_load_n(&g_khush.bank_readers[idx], __ATOMIC_SEQ_CST) <= 0)
+            return 0;
+        if (budget != 0ULL) {
+            uint64_t now = 0ULL;
+            __asm__ volatile("mrs %0, cntvct_el0" : "=r"(now));
+            if (now - start >= budget) break;
+        }
+    }
+#else
+    for (uint32_t round = 0; round < 200000U; round++) {
+        khush_os_unlock(&g_khush.lock, *flags_io);
+        khush_os_relax();
+        *flags_io = khush_os_lock(&g_khush.lock);
+        if ((__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) == idx)
+            return 1;
+        if (__atomic_load_n(&g_khush.bank_readers[idx], __ATOMIC_SEQ_CST) <= 0)
+            return 0;
+    }
+#endif
+    return -1;
 }
 
 static uint32_t compute_fast_gate(const struct khush_policy_bank *b, int enabled)
@@ -275,38 +329,55 @@ static uint32_t publish_bank_locked(uint32_t new_idx)
 {
     struct khush_policy_bank *b = &g_khush.banks[new_idx & 1U];
     bank_rebuild_indices(b);
-    __atomic_store_n(&g_khush.pol_active, new_idx & 1U, __ATOMIC_RELEASE);
-    uint64_t wbm = g_khush.enabled ? b->watch_bloom64 : 0ULL;
-    uint32_t gate = compute_fast_gate(b, g_khush.enabled);
+    __atomic_store_n(&g_khush.pol_active, new_idx & 1U, __ATOMIC_SEQ_CST);
+    int en = __atomic_load_n(&g_khush.enabled, __ATOMIC_RELAXED);
+    uint64_t wbm = en ? b->watch_bloom64 : 0ULL;
+    uint32_t gate = compute_fast_gate(b, en);
     __atomic_store_n(&g_khush.watch_bloom64, wbm, __ATOMIC_RELEASE);
     __atomic_store_n(&g_khush.fast_gate, gate, __ATOMIC_RELEASE);
-    g_khush.watched_count     = b->watched_count;
-    g_khush.hidden_count      = b->hidden_count;
-    g_khush.hidden_path_count = b->hidden_path_count;
-    g_khush.hidden_ino_count  = b->hidden_ino_count;
-    g_khush.allow_count       = b->allow_count;
-    g_khush.iso_pkg_count     = b->iso_pkg_count;
-    g_khush.launcher_hidden   = b->launcher_hidden;
-    g_khush.boot_hidden       = b->boot_hidden;
+    __atomic_store_n(&g_khush.watched_count,     b->watched_count,     __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.hidden_count,      b->hidden_count,      __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.hidden_path_count, b->hidden_path_count, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.hidden_ino_count,  b->hidden_ino_count,  __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.allow_count,       b->allow_count,       __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.iso_pkg_count,     b->iso_pkg_count,     __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.launcher_hidden,   b->launcher_hidden,   __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.boot_hidden,       b->boot_hidden,       __ATOMIC_RELAXED);
     return gate;
 }
 
-static struct khush_policy_bank *edit_bank_begin_locked(uint32_t *dst_idx_out)
+static struct khush_policy_bank *edit_bank_begin_locked(uint32_t *dst_idx_out,
+                                                        unsigned long *flags_io)
 {
-    uint32_t cur = g_khush.pol_active & 1U;
-    uint32_t dst = cur ^ 1U;
-    if (!g_khush.tx_staging) {
-        wait_bank_idle_locked(dst);
-        khush_memcpy(&g_khush.banks[dst], &g_khush.banks[cur], sizeof(struct khush_policy_bank));
+    for (int tries = 0; tries < 8; tries++) {
+        uint32_t cur = __atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U;
+        uint32_t dst = cur ^ 1U;
+        if (!g_khush.tx_staging) {
+            int wrc = wait_bank_idle_locked(dst, flags_io);
+            if (wrc > 0) continue;
+            if (wrc < 0) {
+                __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
+                return NULL;
+            }
+            cur = __atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U;
+            if ((cur ^ 1U) != dst) continue;
+            if (!g_khush.tx_staging) {
+                khush_memcpy(&g_khush.banks[dst], &g_khush.banks[cur],
+                             sizeof(struct khush_policy_bank));
+            }
+        }
+        *dst_idx_out = dst;
+        return &g_khush.banks[dst];
     }
-    *dst_idx_out = dst;
-    return &g_khush.banks[dst];
+    __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
+    return NULL;
 }
 
 static int edit_bank_finish(uint32_t dst_idx, unsigned long flags, int rc)
 {
     uint32_t gate = 0;
     int pub = (rc == 0 && !g_khush.tx_staging) ? (gate = publish_bank_locked(dst_idx), 1) : 0;
+    if (rc == -2) __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
     khush_os_unlock(&g_khush.lock, flags);
     if (pub) khush_os_on_gate_change(gate);
     return rc;
@@ -318,23 +389,29 @@ void khush_policy_init(void)
     khush_bzero(&g_dir_lock, sizeof(g_dir_lock));
     khush_bzero(g_dir_slots, sizeof(g_dir_slots));
     g_dir_gen = 0;
-    g_khush.enabled = 1;
-    g_khush.intent_ext_flags = 1;
+    __atomic_store_n(&g_khush.enabled, 1, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_khush.intent_ext_flags, 1, __ATOMIC_RELAXED);
     khush_trace_init();
 }
 
 void khush_policy_set_enabled(int on)
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
-    g_khush.enabled = on ? 1 : 0;
-    uint32_t cur = g_khush.pol_active & 1U;
+    int en = on ? 1 : 0;
+    __atomic_store_n(&g_khush.enabled, en, __ATOMIC_RELEASE);
+    uint32_t cur = __atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U;
     const struct khush_policy_bank *b = &g_khush.banks[cur];
-    uint64_t wbm = g_khush.enabled ? b->watch_bloom64 : 0ULL;
-    uint32_t gate = compute_fast_gate(b, g_khush.enabled);
+    uint64_t wbm = en ? b->watch_bloom64 : 0ULL;
+    uint32_t gate = compute_fast_gate(b, en);
     __atomic_store_n(&g_khush.watch_bloom64, wbm, __ATOMIC_RELEASE);
     __atomic_store_n(&g_khush.fast_gate, gate, __ATOMIC_RELEASE);
     khush_os_unlock(&g_khush.lock, f);
     khush_os_on_gate_change(gate);
+}
+
+void khush_policy_set_sdk(uint32_t sdk)
+{
+    __atomic_store_n(&g_khush.sdk_int, sdk, __ATOMIC_RELEASE);
 }
 
 void khush_policy_set_counts_ex(uint32_t apps_hidden, uint32_t launcher_hidden,
@@ -343,7 +420,11 @@ void khush_policy_set_counts_ex(uint32_t apps_hidden, uint32_t launcher_hidden,
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) {
+        khush_os_unlock(&g_khush.lock, f);
+        return;
+    }
     b->apps_hidden         = apps_hidden;
     b->launcher_hidden     = launcher_hidden;
     b->boot_hidden         = boot_hidden;
@@ -361,10 +442,24 @@ void khush_policy_set_counts(uint32_t launcher_hidden, uint32_t boot_hidden)
 void khush_policy_tx_begin(void)
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
-    uint32_t staging = (g_khush.pol_active & 1U) ^ 1U;
-    wait_bank_idle_locked(staging);
-    khush_bzero(&g_khush.banks[staging], sizeof(struct khush_policy_bank));
-    g_khush.tx_staging = 1;
+    for (int tries = 0; tries < 8; tries++) {
+        uint32_t staging = (__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) ^ 1U;
+        int wrc = wait_bank_idle_locked(staging, &f);
+        if (wrc > 0) continue;
+        if (wrc < 0) {
+            g_khush.tx_staging = 0;
+            __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
+            khush_os_unlock(&g_khush.lock, f);
+            KHUSH_TRACE(KHUSH_TEV_ERR, KHUSH_TACT_FAIL, 0U, staging, 0U, "tx_begin_busy", 13U);
+            return;
+        }
+        khush_bzero(&g_khush.banks[staging], sizeof(struct khush_policy_bank));
+        g_khush.tx_staging = 1;
+        khush_os_unlock(&g_khush.lock, f);
+        return;
+    }
+    g_khush.tx_staging = 0;
+    __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
     khush_os_unlock(&g_khush.lock, f);
 }
 
@@ -374,7 +469,7 @@ void khush_policy_tx_commit(void)
     int pub = 0;
     unsigned long f = khush_os_lock(&g_khush.lock);
     if (g_khush.tx_staging) {
-        uint32_t staging = (g_khush.pol_active & 1U) ^ 1U;
+        uint32_t staging = (__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) ^ 1U;
         g_khush.tx_staging = 0;
         gate = publish_bank_locked(staging);
         pub = 1;
@@ -392,27 +487,81 @@ void khush_policy_tx_abort(void)
 
 void khush_policy_clear(void)
 {
+    uint32_t gate = 0;
+    int pub = 0;
     unsigned long f = khush_os_lock(&g_khush.lock);
     g_khush.tx_staging = 0;
-    uint32_t dst = (g_khush.pol_active & 1U) ^ 1U;
-    wait_bank_idle_locked(dst);
-    khush_bzero(&g_khush.banks[dst], sizeof(struct khush_policy_bank));
-    uint32_t gate = publish_bank_locked(dst);
+    for (int tries = 0; tries < 8; tries++) {
+        uint32_t dst = (__atomic_load_n(&g_khush.pol_active, __ATOMIC_SEQ_CST) & 1U) ^ 1U;
+        int wrc = wait_bank_idle_locked(dst, &f);
+        if (wrc > 0) continue;
+        if (wrc < 0) {
+            __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
+            break;
+        }
+        khush_bzero(&g_khush.banks[dst], sizeof(struct khush_policy_bank));
+        gate = publish_bank_locked(dst);
+        pub = 1;
+        break;
+    }
     khush_os_unlock(&g_khush.lock, f);
 
     unsigned long lf = khush_os_lock(&g_khush.log_lock);
     khush_bzero(g_khush.log_suppress, sizeof(g_khush.log_suppress));
     __atomic_store_n(&g_khush.log_suppress_total, 0, __ATOMIC_RELEASE);
     khush_os_unlock(&g_khush.log_lock, lf);
-    khush_os_on_gate_change(gate);
+    khush_binder_clear_sessions();
+    if (pub) khush_os_on_gate_change(gate);
+}
+
+static void zero_code_lut_bank(uint32_t dst)
+{
+    for (uint32_t i = 0; i <= KHUSH_IFACE_MAX; i++) {
+        for (uint32_t c = 0; c < 256U; c++)
+            __atomic_store_n(&g_khush.tx_code_lut[dst][i][c], 0U, __ATOMIC_RELAXED);
+    }
+}
+
+void khush_policy_codes_begin(void)
+{
+    unsigned long f = khush_os_lock(&g_khush.lock);
+    uint32_t dst = (__atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U) ^ 1U;
+    khush_bzero(g_khush.tx_rules[dst], sizeof(g_khush.tx_rules[dst]));
+    zero_code_lut_bank(dst);
+    g_khush.tx_rule_counts[dst] = 0;
+    g_khush.codes_staging = 1;
+    khush_os_unlock(&g_khush.lock, f);
+}
+
+void khush_policy_codes_commit(void)
+{
+    unsigned long f = khush_os_lock(&g_khush.lock);
+    if (g_khush.codes_staging) {
+        uint32_t dst = (__atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U) ^ 1U;
+        g_khush.codes_staging = 0;
+        __atomic_store_n(&g_khush.codes_active, dst, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_khush.tx_rule_count, g_khush.tx_rule_counts[dst], __ATOMIC_RELEASE);
+    }
+    khush_os_unlock(&g_khush.lock, f);
+}
+
+void khush_policy_codes_abort(void)
+{
+    unsigned long f = khush_os_lock(&g_khush.lock);
+    g_khush.codes_staging = 0;
+    khush_os_unlock(&g_khush.lock, f);
 }
 
 void khush_policy_reset_codes(void)
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
-    khush_bzero(g_khush.tx_rules, sizeof(g_khush.tx_rules));
-    khush_bzero(g_khush.tx_code_lut, sizeof(g_khush.tx_code_lut));
-    g_khush.tx_rule_count = 0;
+    g_khush.codes_staging = 0;
+    uint32_t dst = (__atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U) ^ 1U;
+    khush_bzero(g_khush.tx_rules[dst], sizeof(g_khush.tx_rules[dst]));
+    zero_code_lut_bank(dst);
+    g_khush.tx_rule_counts[dst] = 0;
+    __atomic_store_n(&g_khush.codes_active, dst, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_khush.tx_rule_count, 0, __ATOMIC_RELEASE);
     khush_os_unlock(&g_khush.lock, f);
 }
 
@@ -431,7 +580,8 @@ int khush_policy_watch_add_ex(uint32_t uid, uint32_t wflags, const char *pkg)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     int free_idx = -1;
     for (int i = 0; i < KHUSH_MAX_WATCHED_UIDS; i++) {
         if (b->watched[i].used) {
@@ -462,7 +612,8 @@ int khush_policy_watch_del(uint32_t uid)
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     for (int i = 0; i < KHUSH_MAX_WATCHED_UIDS; i++) {
         if (b->watched[i].used && b->watched[i].uid == uid) {
             khush_bzero(&b->watched[i], sizeof(b->watched[i]));
@@ -484,7 +635,8 @@ int khush_policy_hide_add(uint32_t app_id, const char *pkg)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     int free_idx = -1;
     for (int i = 0; i < KHUSH_MAX_HIDDEN_PKGS; i++) {
         if (b->hidden[i].used) {
@@ -517,7 +669,8 @@ int khush_policy_hide_del(const char *pkg)
     size_t len = khush_strlen(pkg);
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     for (int i = 0; i < KHUSH_MAX_HIDDEN_PKGS; i++) {
         if (b->hidden[i].used && b->hidden[i].len == (uint16_t)len &&
             khush_memcmp(b->hidden[i].ascii, pkg, len) == 0) {
@@ -539,7 +692,8 @@ int khush_policy_allow_add(const char *pkg, uint32_t app_id)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     int rc = allow_hash_insert(b, key);
     if (rc == 0 && norm >= KHUSH_APPID_BASE && norm < KHUSH_APPID_BASE + KHUSH_APPID_RANGE)
         appid_bit_set(b->allow_appid_bits, norm);
@@ -555,7 +709,8 @@ int khush_policy_iso_add(const char *pkg)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     if (khush_iso_pool_contains_key(b, key)) return edit_bank_finish(dst, f, 0);
     if ((uint32_t)b->iso_pool_used + (uint32_t)len + 2U > KHUSH_ISO_POOL_SIZE)
         return edit_bank_finish(dst, f, -2);
@@ -604,7 +759,8 @@ int khush_policy_hidepath_add(const char *raw_path)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     int free_idx = -1;
     for (int i = 0; i < KHUSH_MAX_HIDDEN_PATHS; i++) {
         if (b->hidden_paths[i].used) {
@@ -641,7 +797,8 @@ int khush_policy_hidepath_del(const char *raw_path)
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     for (int i = 0; i < KHUSH_MAX_HIDDEN_PATHS; i++) {
         if (b->hidden_paths[i].used &&
             b->hidden_paths[i].is_sdcard == is_sd &&
@@ -664,7 +821,8 @@ int khush_policy_ino_add_gen(uint32_t dev, uint64_t ino, uint32_t gen,
 
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) return edit_bank_finish(dst, f, -3);
     uint32_t mask = KHUSH_MAX_HIDDEN_INOS - 1U;
     uint32_t slot = (uint32_t)khush_ino_hash(dev, ino) & mask;
     int rc = -2;
@@ -681,8 +839,11 @@ int khush_policy_ino_add_gen(uint32_t dev, uint64_t ino, uint32_t gen,
             break;
         }
         if (e->dev == dev && e->ino == ino) {
-            /* Explicit hide (iso_only=0) overrides an earlier iso_only entry. */
-            if (!iso_only) e->meta = KHUSH_INO_USED_BIT;
+            /* Explicit hide (iso_only=0) overrides an earlier iso_only entry, preserving owner. */
+            if (!iso_only) {
+                uint32_t keep_owner = owner ? owner : (e->meta & KHUSH_INO_OWNER_MASK);
+                e->meta = KHUSH_INO_USED_BIT | keep_owner;
+            }
             if (gen != 0U) e->gen = gen;
             rc = 0;
             break;
@@ -705,7 +866,11 @@ void khush_policy_ino_clear(void)
 {
     unsigned long f = khush_os_lock(&g_khush.lock);
     uint32_t dst = 0;
-    struct khush_policy_bank *b = edit_bank_begin_locked(&dst);
+    struct khush_policy_bank *b = edit_bank_begin_locked(&dst, &f);
+    if (!b) {
+        khush_os_unlock(&g_khush.lock, f);
+        return;
+    }
     khush_bzero(b->hidden_inos, sizeof(b->hidden_inos));
     b->hidden_ino_count = 0;
     b->ino_dev_bloom64 = 0ULL;
@@ -727,13 +892,14 @@ int khush_is_hidden_ino_gen_for(uint32_t caller_uid, uint32_t wflags,
             if ((e->meta & KHUSH_INO_USED_BIT) == 0U) break;
             if (e->dev == dev && e->ino == ino) {
                 if (e->gen != 0U && gen != 0U && e->gen != gen) break;
-                if ((e->meta & KHUSH_INO_ISO_ONLY_BIT) == 0U) {
+                uint32_t owner = e->meta & KHUSH_INO_OWNER_MASK;
+                uint32_t caller_app = caller_uid ? khush_uid_to_appid(caller_uid) : 0U;
+                if (owner != 0U && caller_app != 0U && owner == caller_app) {
+                    hit = 0;
+                } else if ((e->meta & KHUSH_INO_ISO_ONLY_BIT) == 0U) {
                     hit = 1;
                 } else if (wflags & KHUSH_FLAG_ALLOWLIST) {
-                    uint32_t owner = e->meta & KHUSH_INO_OWNER_MASK;
-                    uint32_t caller_app = caller_uid ? khush_uid_to_appid(caller_uid) : 0U;
-                    if (owner == 0U ||
-                        (owner != caller_app && !appid_bit_test(b->allow_appid_bits, owner)))
+                    if (owner == 0U || !appid_bit_test(b->allow_appid_bits, owner))
                         hit = 1;
                 }
                 break;
@@ -759,12 +925,15 @@ int khush_policy_code_add(uint8_t iface, uint8_t kind, uint32_t code)
     if (code == 0 || iface > KHUSH_IFACE_MAX || kind == KHUSH_TX_KIND_NONE || kind > KHUSH_TX_KIND_MAX)
         return -1;
     unsigned long f = khush_os_lock(&g_khush.lock);
+    uint32_t cur = __atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U;
+    uint32_t dst = g_khush.codes_staging ? (cur ^ 1U) : cur;
     int free_idx = -1;
     for (int i = 0; i < KHUSH_MAX_TX_RULES; i++) {
-        if (g_khush.tx_rules[i].used) {
-            if (g_khush.tx_rules[i].iface == iface && g_khush.tx_rules[i].code == code) {
-                g_khush.tx_rules[i].kind = kind;
-                if (code < 256U) __atomic_store_n(&g_khush.tx_code_lut[iface][code], kind, __ATOMIC_RELEASE);
+        if (g_khush.tx_rules[dst][i].used) {
+            if (g_khush.tx_rules[dst][i].iface == iface && g_khush.tx_rules[dst][i].code == code) {
+                g_khush.tx_rules[dst][i].kind = kind;
+                if (code < 256U)
+                    __atomic_store_n(&g_khush.tx_code_lut[dst][iface][code], kind, __ATOMIC_RELEASE);
                 khush_os_unlock(&g_khush.lock, f);
                 return 0;
             }
@@ -773,15 +942,19 @@ int khush_policy_code_add(uint8_t iface, uint8_t kind, uint32_t code)
         }
     }
     if (free_idx < 0) {
+        __sync_fetch_and_add(&g_khush.stats.policy_drops, 1);
         khush_os_unlock(&g_khush.lock, f);
         return -2;
     }
-    g_khush.tx_rules[free_idx].iface = iface;
-    g_khush.tx_rules[free_idx].kind = kind;
-    g_khush.tx_rules[free_idx].code = code;
-    g_khush.tx_rules[free_idx].used = 1;
-    g_khush.tx_rule_count++;
-    if (code < 256U) __atomic_store_n(&g_khush.tx_code_lut[iface][code], kind, __ATOMIC_RELEASE);
+    g_khush.tx_rules[dst][free_idx].iface = iface;
+    g_khush.tx_rules[dst][free_idx].kind = kind;
+    g_khush.tx_rules[dst][free_idx].code = code;
+    g_khush.tx_rules[dst][free_idx].used = 1;
+    g_khush.tx_rule_counts[dst]++;
+    if (code < 256U)
+        __atomic_store_n(&g_khush.tx_code_lut[dst][iface][code], kind, __ATOMIC_RELEASE);
+    if (!g_khush.codes_staging)
+        __atomic_store_n(&g_khush.tx_rule_count, g_khush.tx_rule_counts[dst], __ATOMIC_RELEASE);
     khush_os_unlock(&g_khush.lock, f);
     return 0;
 }
@@ -946,6 +1119,7 @@ int khush_find_hidden_for_u16(uint32_t wflags, uint64_t self_key,
     if (iso_off_out) *iso_off_out = 0xFFFFU;
     if (!u16 || len == 0 || len >= KHUSH_MAX_PKG_LEN) return 0;
     uint64_t key = khush_pkg_key_u16(u16, len);
+    if (self_key != 0ULL && key == self_key) return 0;
     uint32_t bidx = khush_policy_bank_acquire();
     const struct khush_policy_bank *b = &g_khush.banks[bidx];
     int hidx = bank_find_hidden_u16(b, u16, len, key);
@@ -960,7 +1134,6 @@ int khush_find_hidden_for_u16(uint32_t wflags, uint64_t self_key,
     }
     int hid = 0;
     if (key != 0ULL && !is_core_android_name_u16(u16, len) &&
-        !(self_key != 0ULL && key == self_key) &&
         !allow_hash_contains(b, key)) {
         hid = 1;
         int ioff = bank_find_iso_pool_u16(b, u16, len);
@@ -1010,12 +1183,12 @@ int khush_is_pkg_hidden_for_u16(uint32_t wflags, uint64_t self_key,
 {
     if (!u16 || len == 0 || len >= KHUSH_MAX_PKG_LEN) return 0;
     uint64_t key = khush_pkg_key_u16(u16, len);
+    if (self_key != 0ULL && key == self_key) return 0;
     uint32_t bidx = khush_policy_bank_acquire();
     const struct khush_policy_bank *b = &g_khush.banks[bidx];
     int hit = (bank_find_hidden_u16(b, u16, len, key) >= 0);
     if (!hit && (wflags & KHUSH_FLAG_ALLOWLIST) && key != 0ULL &&
         !is_core_android_name_u16(u16, len) &&
-        !(self_key != 0ULL && key == self_key) &&
         !allow_hash_contains(b, key)) {
         hit = 1;
     }
@@ -1028,12 +1201,12 @@ int khush_is_pkg_hidden_for_u8(uint32_t wflags, uint64_t self_key,
 {
     if (!u8 || len == 0 || len >= KHUSH_MAX_PKG_LEN) return 0;
     uint64_t key = khush_pkg_key_u8(u8, len);
+    if (self_key != 0ULL && key == self_key) return 0;
     uint32_t bidx = khush_policy_bank_acquire();
     const struct khush_policy_bank *b = &g_khush.banks[bidx];
     int hit = (bank_find_hidden_u8(b, u8, len, key, 0) >= 0);
     if (!hit && (wflags & KHUSH_FLAG_ALLOWLIST) && key != 0ULL &&
         !is_core_android_name_u8(u8, len) &&
-        !(self_key != 0ULL && key == self_key) &&
         !allow_hash_contains(b, key)) {
         hit = 1;
     }
@@ -1063,6 +1236,7 @@ int khush_is_authority_hidden_for_u16(uint32_t wflags, uint64_t self_key,
         const struct khush_hidden_pkg *e = &b->hidden[i];
         if (!e->used) continue;
         seen++;
+        if (self_key != 0ULL && e->pkg_key == self_key) continue;
         if (len < e->len) continue;
         if (khush_u16_eq_ascii(u16, e->ascii, e->len) &&
             (len == e->len || u16[e->len] == (uint16_t)'.')) {
@@ -1100,16 +1274,18 @@ int khush_is_hidden_authority_utf16(const uint16_t *u16, uint32_t len)
 uint8_t khush_lookup_tx_kind(uint8_t iface, uint32_t code)
 {
     if (__builtin_expect(code == 0 || iface > KHUSH_IFACE_MAX, 0)) return KHUSH_TX_KIND_NONE;
+    uint32_t cidx = __atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U;
     if (__builtin_expect(code < 256U, 1))
-        return __atomic_load_n(&g_khush.tx_code_lut[iface][code], __ATOMIC_RELAXED);
-    if (g_khush.tx_rule_count == 0) return KHUSH_TX_KIND_NONE;
+        return __atomic_load_n(&g_khush.tx_code_lut[cidx][iface][code], __ATOMIC_RELAXED);
+    if (__atomic_load_n(&g_khush.tx_rule_count, __ATOMIC_RELAXED) == 0) return KHUSH_TX_KIND_NONE;
     uint8_t kind = KHUSH_TX_KIND_NONE;
     unsigned long f = khush_os_lock(&g_khush.lock);
+    cidx = __atomic_load_n(&g_khush.codes_active, __ATOMIC_ACQUIRE) & 1U;
     for (int i = 0; i < KHUSH_MAX_TX_RULES; i++) {
-        if (g_khush.tx_rules[i].used &&
-            g_khush.tx_rules[i].iface == iface &&
-            g_khush.tx_rules[i].code == code) {
-            kind = g_khush.tx_rules[i].kind;
+        if (g_khush.tx_rules[cidx][i].used &&
+            g_khush.tx_rules[cidx][i].iface == iface &&
+            g_khush.tx_rules[cidx][i].code == code) {
+            kind = g_khush.tx_rules[cidx][i].kind;
             break;
         }
     }
@@ -1125,6 +1301,7 @@ static int bank_match_app_token(const struct khush_policy_bank *b, uint32_t wfla
     if (tlen == 0U || tlen >= KHUSH_MAX_PKG_LEN) return 0;
 
     uint64_t key = khush_pkg_key_u8((const uint8_t *)seg, tlen);
+    if (self_key != 0ULL && key == self_key) return 0;
     if (bank_find_hidden_u8(b, (const uint8_t *)seg, tlen, key, 1) >= 0)
         return 1;
     if ((wflags & KHUSH_FLAG_ALLOWLIST) == 0U) return 0;
@@ -1134,7 +1311,6 @@ static int bank_match_app_token(const struct khush_policy_bank *b, uint32_t wfla
     if (!has_dot || tlen < 3U || !((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z')))
         return 0;
     if (is_core_android_name_u8((const uint8_t *)seg, tlen)) return 0;
-    if (self_key != 0ULL && key == self_key) return 0;
     if (allow_hash_contains(b, key)) return 0;
 
     /* Static shared libraries in /data/app append _<versionCode> (e.g. trichromelibrary_677807433). */
@@ -1144,6 +1320,7 @@ static int bank_match_app_token(const struct khush_policy_bank *b, uint32_t wfla
         if (p > 3U && p < tlen && seg[p - 1U] == '_') {
             uint32_t slen = p - 1U;
             uint64_t skey = khush_pkg_key_u8((const uint8_t *)seg, slen);
+            if (self_key != 0ULL && skey == self_key) return 0;
             if (bank_find_hidden_u8(b, (const uint8_t *)seg, slen, skey, 1) >= 0)
                 return 1;
             if (allow_hash_contains(b, skey)) return 0;
@@ -1157,7 +1334,7 @@ int khush_match_resolved_path_for(uint32_t uid, uint32_t wflags, const char *abs
     if (!abs_path || abs_path[0] != '/') return 0;
     uint64_t self_key = 0ULL;
     int is_iso = (wflags & KHUSH_FLAG_ALLOWLIST) != 0U;
-    if (is_iso && uid != 0U) (void)khush_get_watch_info(uid, &self_key);
+    if (uid != 0U) (void)khush_get_watch_info(uid, &self_key);
 
     uint32_t bidx = khush_policy_bank_acquire();
     const struct khush_policy_bank *b = &g_khush.banks[bidx];
@@ -1166,7 +1343,7 @@ int khush_match_resolved_path_for(uint32_t uid, uint32_t wflags, const char *abs
         return 0;
     }
 
-    char canon[512];
+    char canon[384];
     int had_ign = 0;
     size_t clen = khush_canonicalize_path_ex(abs_path, canon, sizeof(canon), &had_ign);
     if (clen < 2) {
@@ -1448,13 +1625,11 @@ int khush_should_hide_filldir(uint32_t uid, uint32_t tid, uint64_t entry_ino,
     return 0;
 }
 
-int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
-                              const char *abs_dir_path, uint32_t dir_dev,
-                              void *ubuf, size_t nread, size_t *new_len_out)
+static __attribute__((__noinline__)) int classify_dirent_dir(
+    uint32_t wflags, const char *abs_dir_path, uint32_t dir_dev,
+    uint8_t *scope_out, uint8_t *is_sd_out, int *dev_may_match_out,
+    char *store_dir_out, size_t store_dir_cap)
 {
-    if (!ubuf || !new_len_out || nread < 20U || !abs_dir_path || abs_dir_path[0] != '/')
-        return 0;
-
     char canon[256];
     size_t clen = khush_canonicalize_path(abs_dir_path, canon, sizeof(canon));
     if (clen == 0U) return 0;
@@ -1495,28 +1670,59 @@ int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
         const char *rel = khush_sdcard_rel(canon);
         store_dir = rel ? rel : "";
     }
+    size_t slen = khush_strlen(store_dir);
+    if (slen >= store_dir_cap) slen = store_dir_cap - 1U;
+    if (slen > 0U) khush_memcpy(store_dir_out, store_dir, slen);
+    store_dir_out[slen] = '\0';
 
-    uint8_t ent[512];
+    *scope_out = scope;
+    *is_sd_out = is_sd;
+    *dev_may_match_out = dev_may_match;
+    return 1;
+}
+
+int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
+                              const char *abs_dir_path, uint32_t dir_dev,
+                              void *ubuf, size_t nread, size_t *new_len_out)
+{
+    if (!ubuf || !new_len_out || nread < 20U || !abs_dir_path || abs_dir_path[0] != '/')
+        return 0;
+
+    uint8_t scope = KHUSH_DIR_SCOPE_NONE;
+    uint8_t is_sd = 0;
+    int dev_may_match = 0;
+    char store_dir[KHUSH_MAX_PATH_LEN];
+    if (!classify_dirent_dir(wflags, abs_dir_path, dir_dev, &scope, &is_sd,
+                             &dev_may_match, store_dir, sizeof(store_dir)))
+        return 0;
+
+    uint8_t ent[128];
     size_t rpos = 0U, wpos = 0U;
     uint64_t hidden_cnt = 0ULL;
     const size_t name_off = offsetof(struct khush_linux_dirent64, d_name);
+    int copy_err = 0;
 
     while (rpos + name_off + 1U <= nread) {
-        uint8_t hdr[20];
-        if (khush_os_copy_from_user(hdr, (const uint8_t *)ubuf + rpos, sizeof(hdr)) != 0)
-            return 0;
+        if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos, 20U) != 0) {
+            copy_err = 1;
+            break;
+        }
         uint64_t d_ino = 0ULL;
         uint16_t reclen = 0U;
-        khush_memcpy(&d_ino, hdr, 8U);
-        khush_memcpy(&reclen, hdr + 16U, 2U);
-        if (reclen < name_off + 1U || (size_t)reclen > sizeof(ent) ||
+        khush_memcpy(&d_ino, ent, 8U);
+        khush_memcpy(&reclen, ent + 16U, 2U);
+        if (reclen < name_off + 1U || (size_t)reclen > 4096U ||
             (size_t)reclen > nread - rpos) {
             break;
         }
-        if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos, reclen) != 0)
-            return 0;
+        size_t first = ((size_t)reclen <= sizeof(ent)) ? (size_t)reclen : sizeof(ent);
+        if (first > 20U &&
+            khush_os_copy_from_user(ent + 20U, (const uint8_t *)ubuf + rpos + 20U, first - 20U) != 0) {
+            copy_err = 1;
+            break;
+        }
 
-        size_t max_n = (size_t)reclen - name_off;
+        size_t max_n = first - name_off;
         size_t namlen = 0U;
         while (namlen < max_n && ent[name_off + namlen] != '\0') namlen++;
         const char *dname = (const char *)(ent + name_off);
@@ -1536,9 +1742,23 @@ int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
             KHUSH_TRACE(KHUSH_TEV_DENTS, KHUSH_TACT_HIDE, uid, dir_dev, (uint32_t)d_ino,
                         dname, namlen);
         } else {
-            if (wpos != rpos &&
-                khush_os_copy_to_user((uint8_t *)ubuf + wpos, ent, reclen) != 0) {
-                return 0;
+            if (wpos != rpos) {
+                if (khush_os_copy_to_user((uint8_t *)ubuf + wpos, ent, first) != 0) {
+                    copy_err = 1;
+                    break;
+                }
+                size_t moved = first;
+                while (moved < (size_t)reclen) {
+                    size_t chunk = (size_t)reclen - moved;
+                    if (chunk > sizeof(ent)) chunk = sizeof(ent);
+                    if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos + moved, chunk) != 0 ||
+                        khush_os_copy_to_user((uint8_t *)ubuf + wpos + moved, ent, chunk) != 0) {
+                        copy_err = 1;
+                        break;
+                    }
+                    moved += chunk;
+                }
+                if (copy_err) break;
             }
             wpos += reclen;
         }
@@ -1546,19 +1766,23 @@ int khush_filter_dirents_user(uint32_t uid, uint32_t wflags, uint64_t self_key,
     }
 
     if (hidden_cnt == 0ULL) return 0;
-    if (rpos < nread) {
+    if (!copy_err && rpos < nread) {
         size_t tail = nread - rpos;
         size_t copied = 0U;
         while (copied < tail) {
             size_t chunk = tail - copied;
             if (chunk > sizeof(ent)) chunk = sizeof(ent);
             if (khush_os_copy_from_user(ent, (const uint8_t *)ubuf + rpos + copied, chunk) != 0 ||
-                khush_os_copy_to_user((uint8_t *)ubuf + wpos + copied, ent, chunk) != 0)
-                return 0;
+                khush_os_copy_to_user((uint8_t *)ubuf + wpos + copied, ent, chunk) != 0) {
+                copy_err = 1;
+                break;
+            }
             copied += chunk;
         }
-        wpos += tail;
+        if (!copy_err) wpos += tail;
     }
+    /* If a copy failed after partial compaction, return the clean last valid dirent boundary
+     * (`wpos`) instead of returning 0 with a half-overwritten user buffer. */
     __sync_fetch_and_add(&g_khush.stats.dents_filtered, hidden_cnt);
     *new_len_out = wpos;
     return 1;

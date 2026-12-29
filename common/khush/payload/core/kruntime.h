@@ -46,13 +46,16 @@ struct khush_kver_info {
     uint64_t filldir_cont_ret; /* 0 on Linux < 6.1, 1 (true) on Linux >= 6.1 */
     int      inode_perm_has_ns; /* 1 on Linux >= 5.12 (mnt_userns / mnt_idmap arg0) */
     int      kver_68;           /* 1 on Linux >= 6.8 (struct file.f_path at 0x40) */
+    int      ver_parsed;        /* 1 when kernel version was parsed or known at compile time */
     uint64_t init_user_ns;
     uint64_t nop_mnt_idmap;
 };
 
 static inline int khush_is_valid_kptr(uint64_t p)
 {
-    return p >= 0xffff000000000000ULL && p < (uint64_t)(uintptr_t)-4095L;
+    if ((p >> 60) != 0xFULL) return 0;
+    uint64_t untagged = p | 0xFF00000000000000ULL;
+    return untagged >= 0xFFF0000000000000ULL && untagged < (uint64_t)(uintptr_t)-4095L;
 }
 
 static inline int khush_is_err_ptr(const void *p)
@@ -65,7 +68,7 @@ static inline int khush_is_valid_uptr(const void *p, size_t n)
     uint64_t raw = (uint64_t)(uintptr_t)p;
     if (!raw || (raw & (1ULL << 55)) != 0ULL) return 0;
     uint64_t untagged = raw & 0x00FFFFFFFFFFFFFFULL;
-    return untagged < 0x0001000000000000ULL && n <= 0x0001000000000000ULL - untagged;
+    return untagged < 0x0010000000000000ULL && n <= 0x0010000000000000ULL - untagged;
 }
 
 static inline void *khush_lookup_first(khush_lookup_fn_t lookup, const char *const *names, size_t n)
@@ -140,23 +143,34 @@ static inline void khush_ro_init_common(struct khush_ro_writer *ro, khush_lookup
     ro->cfk = (khush_copy_from_kernel_nf_t)khush_lookup_first(lookup, cfk_syms, 2);
     ro->ctk = (khush_copy_to_kernel_nf_t)khush_lookup_first(lookup, ctk_syms, 2);
     ro->page_size = khush_detect_page_size();
+    ro->vabits = khush_detect_va_bits();
     const int64_t *memstart_p = (const int64_t *)khush_rt_call_lookup(lookup, "memstart_addr");
+    const int64_t *pvo_p      = (const int64_t *)khush_rt_call_lookup(lookup, "physvirt_offset");
     const uint64_t *vabits_p  = (const uint64_t *)khush_rt_call_lookup(lookup, "vabits_actual");
-    if (ro->cfk && ro->ctk && memstart_p) {
-        int64_t ms = 0;
-        uint64_t vb = khush_detect_va_bits();
-        if (khush_ro_call_cfk(ro->cfk, &ms, memstart_p, sizeof(ms)) == 0) {
-            ro->memstart_addr = ms;
-            if (vabits_p) {
-                uint64_t sym_vb = 0;
-                if (khush_ro_call_cfk(ro->cfk, &sym_vb, vabits_p, sizeof(sym_vb)) == 0 &&
-                    sym_vb >= 36ULL && sym_vb <= 52ULL) {
-                    vb = sym_vb;
-                }
+    if (ro->cfk && ro->ctk) {
+        if (pvo_p) {
+            int64_t pvo = 0;
+            if (khush_ro_call_cfk(ro->cfk, &pvo, pvo_p, sizeof(pvo)) == 0) {
+                ro->physvirt_offset = pvo;
+                ro->has_physvirt_offset = 1;
             }
-            ro->vabits = vb;
-            ro->ready = 1;
         }
+        if (memstart_p) {
+            int64_t ms = 0;
+            if (khush_ro_call_cfk(ro->cfk, &ms, memstart_p, sizeof(ms)) == 0) {
+                ro->memstart_addr = ms;
+                ro->has_memstart = 1;
+            }
+        }
+        if (vabits_p) {
+            uint64_t sym_vb = 0;
+            if (khush_ro_call_cfk(ro->cfk, &sym_vb, vabits_p, sizeof(sym_vb)) == 0 &&
+                sym_vb >= 36ULL && sym_vb <= 52ULL) {
+                ro->vabits = sym_vb;
+            }
+        }
+        if (ro->has_memstart || ro->has_physvirt_offset)
+            ro->ready = 1;
     }
 }
 
@@ -181,6 +195,7 @@ static inline void khush_detect_kver_common(struct khush_kver_info *kv,
     if (maj > 6U || (maj == 6U && min >= 1U))  kv->filldir_cont_ret = 1ULL;
     if (maj > 5U || (maj == 5U && min >= 12U)) kv->inode_perm_has_ns = 1;
     if (maj > 6U || (maj == 6U && min >= 8U))  kv->kver_68 = 1;
+    kv->ver_parsed = 1;
 }
 
 static inline int khush_read_inode_dev_ino_gen(const struct khush_vfs_calib *cal,
@@ -232,6 +247,113 @@ static inline int khush_read_file_dev(const struct khush_vfs_calib *cal,
     return khush_read_inode_dev_ino(cal, cfk, ino_ptr, dev_out, NULL);
 }
 
+static __attribute__((__noinline__, __unused__)) int
+khush_rt_is_socket_fd(uint32_t fd, const struct khush_vfs_calib *cal,
+                      khush_copy_from_kernel_nf_t cfk,
+                      khush_fget_fn_t fget_fn, khush_fput_fn_t fput_fn,
+                      khush_d_path_fn_t d_path_fn)
+{
+    if (!cal || !cal->ready || !cfk || !fget_fn || !fput_fn || !d_path_fn)
+        return 1; /* fallback when VFS runtime calibration is unavailable */
+    void *f = khush_rt_call_fget(fget_fn, (unsigned int)fd);
+    if (!f) return 0;
+    int is_sock = 0;
+    uint64_t paddr = (uint64_t)(uintptr_t)f + (uint64_t)cal->off_file_path;
+    uint64_t pair[2];
+    if (khush_ro_call_cfk(cfk, pair, (const void *)(uintptr_t)paddr, sizeof(pair)) == 0 &&
+        khush_is_valid_kptr(pair[0]) && khush_is_valid_kptr(pair[1])) {
+        char pbuf[64];
+        char *r = khush_rt_call_d_path(d_path_fn, (const void *)(uintptr_t)paddr,
+                                       pbuf, (int)sizeof(pbuf));
+        if (r && !khush_is_err_ptr(r) && r >= pbuf && r < pbuf + sizeof(pbuf)) {
+            size_t avail = (size_t)((pbuf + sizeof(pbuf)) - r);
+            if ((avail >= 9U && khush_memcmp(r, "socket:[", 8U) == 0) ||
+                (avail >= 10U && khush_memcmp(r, "/dev/log/", 9U) == 0))
+                is_sock = 1;
+        }
+    }
+    khush_rt_call_fput(fput_fn, f);
+    return is_sock;
+}
+
+static __attribute__((__noinline__, __unused__)) int
+khush_arm64_func_calls_target(khush_copy_from_kernel_nf_t cfk, uint64_t fn_addr, uint64_t target)
+{
+    if (!cfk || !khush_is_valid_kptr(fn_addr) || !khush_is_valid_kptr(target))
+        return 0;
+    uint32_t prev_w = 0U;
+    for (int chunk = 0; chunk < 2; chunk++) {
+        uint32_t insns[48];
+        uint64_t base = fn_addr + ((uint64_t)chunk * 48ULL * 4ULL);
+        if (khush_ro_call_cfk(cfk, insns, (const void *)(uintptr_t)base, sizeof(insns)) != 0)
+            return 0;
+        for (int i = 0; i < 48; i++) {
+            uint32_t w = insns[i];
+            if ((chunk > 0 || i > 0) &&
+                (prev_w == 0xD65F03C0U || (prev_w & 0xFFFFFBFFU) == 0xD65F0BFFU ||
+                 prev_w == 0xD503201FU) &&
+                (w == 0xD503245FU || w == 0xD503233FU || w == 0xD503237FU))
+                return 0;
+            if ((w & 0x7C000000U) == 0x14000000U) {
+                int32_t imm26 = (int32_t)(w & 0x03FFFFFFU);
+                if (imm26 & 0x02000000) imm26 |= (int32_t)0xFC000000U;
+                uint64_t dest = (base + ((uint64_t)i << 2)) + (uint64_t)((int64_t)imm26 << 2);
+                if (dest == target) return 1;
+            }
+            prev_w = w;
+        }
+    }
+    return 0;
+}
+
+static __attribute__((__noinline__, __unused__)) uint64_t
+khush_resolve_rust_binder_ioctl(khush_lookup_fn_t lookup, khush_copy_from_kernel_nf_t cfk,
+                                uint64_t c_bioctl, int known_ioctl_off)
+{
+    uint64_t addr = (uint64_t)khush_rt_call_lookup(lookup, "rust_binder_ioctl");
+    if (khush_is_valid_kptr(addr) && addr != c_bioctl) return addr;
+
+    uint64_t rfops = (uint64_t)khush_rt_call_lookup(lookup, "rust_binder_fops");
+    if (!khush_is_valid_kptr(rfops) || !cfk) return 0ULL;
+
+    if (known_ioctl_off >= 0) {
+        uint64_t fn = 0ULL;
+        if (khush_ro_call_cfk(cfk, &fn,
+                              (const void *)(uintptr_t)(rfops + (uint64_t)known_ioctl_off),
+                              sizeof(fn)) == 0 &&
+            khush_is_valid_kptr(fn) && fn != c_bioctl)
+            return fn;
+        return 0ULL;
+    }
+
+    static const struct { const char *fops; const char *ioctl; } ref_pairs[] = {
+        { "binder_fops",  "binder_ioctl" },
+        { "tty_fops",     "tty_ioctl"    },
+        { "random_fops",  "random_ioctl" },
+        { "urandom_fops", "random_ioctl" },
+        { "console_fops", "tty_ioctl"    },
+    };
+    for (size_t r = 0; r < sizeof(ref_pairs) / sizeof(ref_pairs[0]); r++) {
+        uint64_t cfops = (uint64_t)khush_rt_call_lookup(lookup, ref_pairs[r].fops);
+        uint64_t cio   = (uint64_t)khush_rt_call_lookup(lookup, ref_pairs[r].ioctl);
+        if (!khush_is_valid_kptr(cfops) || !khush_is_valid_kptr(cio)) continue;
+        uint64_t ptrs[24];
+        if (khush_ro_call_cfk(cfk, ptrs, (const void *)(uintptr_t)cfops, sizeof(ptrs)) != 0)
+            continue;
+        for (int i = 0; i < 24; i++) {
+            if (ptrs[i] != cio) continue;
+            uint64_t fn = 0ULL;
+            if (khush_ro_call_cfk(cfk, &fn,
+                                  (const void *)(uintptr_t)(rfops + (uint64_t)i * sizeof(uint64_t)),
+                                  sizeof(fn)) == 0 &&
+                khush_is_valid_kptr(fn) && fn != c_bioctl)
+                return fn;
+            break;
+        }
+    }
+    return 0ULL;
+}
+
 static inline int khush_rt_path_match(uint32_t uid, uint32_t wflags, uint64_t path_ptr,
                                       const struct khush_vfs_calib *cal,
                                       khush_copy_from_kernel_nf_t cfk,
@@ -244,7 +366,8 @@ static inline int khush_rt_path_match(uint32_t uid, uint32_t wflags, uint64_t pa
         return 0;
 
     if (khush_gate_open(KHUSH_GATE_VFS_INO) && cal && cal->ready &&
-        cal->off_dentry_inode >= 0 && g_khush.hidden_ino_count > 0) {
+        cal->off_dentry_inode >= 0 &&
+        __atomic_load_n(&g_khush.hidden_ino_count, __ATOMIC_RELAXED) > 0) {
         uint64_t ino_ptr = 0;
         if (khush_ro_call_cfk(cfk, &ino_ptr,
                               (const void *)(uintptr_t)(pair[1] + (uint64_t)cal->off_dentry_inode), 8U) == 0 &&
@@ -261,7 +384,7 @@ static inline int khush_rt_path_match(uint32_t uid, uint32_t wflags, uint64_t pa
     }
 
     if (khush_gate_open(KHUSH_GATE_VFS_PATH) && d_path_fn) {
-        char pbuf[512];
+        char pbuf[384];
         char *res = khush_rt_call_d_path(d_path_fn, (const void *)(uintptr_t)path_ptr,
                                          pbuf, (int)sizeof(pbuf));
         if (res && !khush_is_err_ptr(res) && res >= pbuf && res < pbuf + sizeof(pbuf) &&
@@ -283,7 +406,7 @@ static inline int khush_rt_cwalk_match(uint32_t uid, uint32_t wflags, uint64_t n
     if (khush_ro_call_cfk(cfk, pair, (const void *)(uintptr_t)nd_ptr, sizeof(pair)) != 0 ||
         !khush_is_valid_kptr(pair[0]) || !khush_is_valid_kptr(pair[1]))
         return 0;
-    char pbuf[512];
+    char pbuf[384];
     char *res = khush_rt_call_d_path(d_path_fn, (const void *)(uintptr_t)nd_ptr,
                                      pbuf, (int)sizeof(pbuf));
     if (!res || khush_is_err_ptr(res) || res < pbuf || res >= pbuf + sizeof(pbuf)) return 0;
@@ -300,7 +423,8 @@ static inline int khush_rt_inoperm_match(uint32_t uid, uint64_t arg0, uint64_t a
                                          const struct khush_kver_info *kv,
                                          khush_copy_from_kernel_nf_t cfk)
 {
-    if (!cal->ready || g_khush.hidden_ino_count == 0 || !cfk) return 0;
+    if (!cal->ready || __atomic_load_n(&g_khush.hidden_ino_count, __ATOMIC_RELAXED) == 0 || !cfk)
+        return 0;
     uint32_t wflags = khush_get_watch_flags(uid);
     if ((wflags & KHUSH_FLAG_VFS_STAT) == 0U) return 0;
 
@@ -375,6 +499,24 @@ khush_calib2_verify_dentry_pair(khush_copy_from_kernel_nf_t cfk,
 }
 
 static __attribute__((__noinline__, __unused__)) int
+khush_calib2_match_sb_dev(khush_copy_from_kernel_nf_t cfk,
+                          uint64_t sb1, uint64_t sb2,
+                          uint32_t dev1, uint32_t dev2)
+{
+    uint8_t s1[128], s2[128];
+    if (khush_ro_call_cfk(cfk, s1, (const void *)(uintptr_t)sb1, sizeof(s1)) != 0 ||
+        khush_ro_call_cfk(cfk, s2, (const void *)(uintptr_t)sb2, sizeof(s2)) != 0)
+        return -1;
+    for (int od = 0x00; od <= 0x70; od += 4) {
+        uint32_t d1 = 0, d2 = 0;
+        khush_memcpy(&d1, s1 + od, 4U);
+        khush_memcpy(&d2, s2 + od, 4U);
+        if (d1 == dev1 && d2 == dev2) return od;
+    }
+    return -1;
+}
+
+static __attribute__((__noinline__, __unused__)) int
 khush_calib2_find_inode(khush_copy_from_kernel_nf_t cfk,
                         const void *f1, const void *f2,
                         uint64_t dev1, uint64_t ino1,
@@ -382,7 +524,7 @@ khush_calib2_find_inode(khush_copy_from_kernel_nf_t cfk,
                         struct khush_vfs_calib *out,
                         uint64_t *i1_out, uint64_t *i2_out)
 {
-    for (int off_fi = 0x08; off_fi <= 0x78; off_fi += 8) {
+    for (int off_fi = 0x08; off_fi <= 0x98; off_fi += 8) {
         uint64_t i1_ptr = 0, i2_ptr = 0;
         if (khush_ro_call_cfk(cfk, &i1_ptr, (const uint8_t *)f1 + off_fi, 8U) != 0 ||
             khush_ro_call_cfk(cfk, &i2_ptr, (const uint8_t *)f2 + off_fi, 8U) != 0)
@@ -390,40 +532,28 @@ khush_calib2_find_inode(khush_copy_from_kernel_nf_t cfk,
         if (!khush_is_valid_kptr(i1_ptr) || !khush_is_valid_kptr(i2_ptr) || i1_ptr == i2_ptr)
             continue;
 
-        uint8_t k1[256], k2[256];
-        if (khush_ro_call_cfk(cfk, k1, (const void *)(uintptr_t)i1_ptr, sizeof(k1)) != 0 ||
-            khush_ro_call_cfk(cfk, k2, (const void *)(uintptr_t)i2_ptr, sizeof(k2)) != 0)
-            continue;
-
-        for (int oi = 0x20; oi <= 0xF0; oi += 8) {
+        for (int oi = 0x20; oi <= 0x110; oi += 8) {
             uint64_t v1 = 0, v2 = 0;
-            khush_memcpy(&v1, k1 + oi, 8U);
-            khush_memcpy(&v2, k2 + oi, 8U);
+            if (khush_ro_call_cfk(cfk, &v1, (const void *)(uintptr_t)(i1_ptr + (uint64_t)oi), 8U) != 0 ||
+                khush_ro_call_cfk(cfk, &v2, (const void *)(uintptr_t)(i2_ptr + (uint64_t)oi), 8U) != 0)
+                continue;
             if (v1 != ino1 || v2 != ino2) continue;
 
-            for (int osb = 0x10; osb <= 0xA0; osb += 8) {
+            for (int osb = 0x10; osb <= 0xC0; osb += 8) {
                 uint64_t sb1 = 0, sb2 = 0;
-                khush_memcpy(&sb1, k1 + osb, 8U);
-                khush_memcpy(&sb2, k2 + osb, 8U);
-                if (!khush_is_valid_kptr(sb1) || !khush_is_valid_kptr(sb2)) continue;
-                uint8_t s1[96], s2[96];
-                if (khush_ro_call_cfk(cfk, s1, (const void *)(uintptr_t)sb1, sizeof(s1)) != 0 ||
-                    khush_ro_call_cfk(cfk, s2, (const void *)(uintptr_t)sb2, sizeof(s2)) != 0)
+                if (khush_ro_call_cfk(cfk, &sb1, (const void *)(uintptr_t)(i1_ptr + (uint64_t)osb), 8U) != 0 ||
+                    khush_ro_call_cfk(cfk, &sb2, (const void *)(uintptr_t)(i2_ptr + (uint64_t)osb), 8U) != 0)
                     continue;
-
-                for (int od = 0x00; od <= 0x58; od += 4) {
-                    uint32_t d1 = 0, d2 = 0;
-                    khush_memcpy(&d1, s1 + od, 4U);
-                    khush_memcpy(&d2, s2 + od, 4U);
-                    if (d1 == (uint32_t)dev1 && d2 == (uint32_t)dev2) {
-                        out->off_file_inode = off_fi;
-                        out->off_inode_ino  = oi;
-                        out->off_inode_sb   = osb;
-                        out->off_sb_dev     = od;
-                        *i1_out = i1_ptr;
-                        *i2_out = i2_ptr;
-                        return 1;
-                    }
+                if (!khush_is_valid_kptr(sb1) || !khush_is_valid_kptr(sb2)) continue;
+                int od = khush_calib2_match_sb_dev(cfk, sb1, sb2, (uint32_t)dev1, (uint32_t)dev2);
+                if (od >= 0) {
+                    out->off_file_inode = off_fi;
+                    out->off_inode_ino  = oi;
+                    out->off_inode_sb   = osb;
+                    out->off_sb_dev     = od;
+                    *i1_out = i1_ptr;
+                    *i2_out = i2_ptr;
+                    return 1;
                 }
             }
         }
@@ -459,7 +589,7 @@ khush_calib2_find_path(khush_copy_from_kernel_nf_t cfk,
             continue;
         int off_di = khush_calib2_verify_dentry_pair(cfk, p1[1], i1_ptr, p2[1], i2_ptr);
         if (off_di < 0) continue;
-        char b1[256], b2[256];
+        char b1[128], b2[128];
         char *r1 = khush_rt_call_d_path(d_path_fn, (const uint8_t *)f1 + off, b1, (int)sizeof(b1));
         char *r2 = khush_rt_call_d_path(d_path_fn, (const uint8_t *)f2 + off, b2, (int)sizeof(b2));
         if (r1 && !khush_is_err_ptr(r1) && r1[0] == '/' &&

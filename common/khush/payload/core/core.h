@@ -11,12 +11,12 @@
 #endif
 #include "uapi.h"
 
-#define KHUSH_VERSION             "0.2-beta.3"
+#define KHUSH_VERSION             "0.2-tests.2"
 
 #define KHUSH_MAX_WATCHED_UIDS    64
-#define KHUSH_MAX_HIDDEN_PKGS     128
+#define KHUSH_MAX_HIDDEN_PKGS     254
 #define KHUSH_MAX_HIDDEN_PATHS    32
-#define KHUSH_MAX_HIDDEN_INOS     2048
+#define KHUSH_MAX_HIDDEN_INOS     8192
 #define KHUSH_MAX_PKG_LEN         96
 #define KHUSH_MAX_PATH_LEN        128
 #define KHUSH_MAX_TX_RULES        192
@@ -24,16 +24,17 @@
 #define KHUSH_DIR_SLOTS           64
 #define KHUSH_PATCH_POOL_SLOTS    16
 #define KHUSH_EXC_POOL_SLOTS      16
-#define KHUSH_MAX_KBUF_PATCHES    4
+#define KHUSH_MAX_KBUF_PATCHES    8
+#define KHUSH_REPLY_STACK_DEPTH   4
 #define KHUSH_KBUF_PATCH_MAX_LEN  (KHUSH_MAX_PKG_LEN * 2 + 8)
 
 #define KHUSH_APPID_BASE          10000U
 #define KHUSH_APPID_RANGE         10000U
 #define KHUSH_APPID_WORDS         ((KHUSH_APPID_RANGE + 63U) / 64U)
 #define KHUSH_WATCH_HT_SIZE       128U
-#define KHUSH_HIDDEN_HT_SIZE      256U
-#define KHUSH_ALLOW_HASH_SIZE     1024U
-#define KHUSH_ISO_POOL_SIZE       8192U
+#define KHUSH_HIDDEN_HT_SIZE      512U
+#define KHUSH_ALLOW_HASH_SIZE     4096U
+#define KHUSH_ISO_POOL_SIZE       32768U
 
 #define KHUSH_IFACE_PMS           0
 #define KHUSH_IFACE_PMN           1
@@ -71,8 +72,12 @@
 #define KHUSH_TX_KIND_RESOLVE_SINGLE 20
 #define KHUSH_TX_KIND_PKG_PAIR       21
 #define KHUSH_TX_KIND_UID_PAIR       22
+/* 23 = KHUSH_TX_KIND_STR16_LIST (defined in uapi.h) */
+#define KHUSH_TX_KIND_PERM_PKGS_BULK 24
+#define KHUSH_TX_KIND_APPOPS_OP_PKG  25
+#define KHUSH_TX_KIND_INST_SESSION   26
 
-#define KHUSH_TX_KIND_MAX            23
+#define KHUSH_TX_KIND_MAX            26
 
 #define KHUSH_RMODE_NONE             0
 #define KHUSH_RMODE_GENERIC          1
@@ -199,11 +204,12 @@ struct khush_kbuf_patch {
 struct khush_str16_fix {
     uint16_t elem_idx;
     uint16_t iso_off;
-    uint8_t  pkg_idx; /* 0..127 -> hidden[], 0xFF -> iso_pool[iso_off] */
+    uint8_t  pkg_idx; /* 0..253 -> hidden[], 0xFF -> iso_pool[iso_off] */
     uint8_t  len;
 };
 
 struct khush_exc_fix {
+    uint32_t gen;
     uint8_t  active;
     uint8_t  has_str;
     uint8_t  has_uid;
@@ -219,23 +225,32 @@ struct khush_patch_slot {
     uint64_t user_buf;
     uint32_t tid;
     uint32_t tx_data_size;
+    uint32_t gen;
     uint8_t  in_use;
     uint8_t  patch_count;
     uint8_t  user_restore;
+    uint64_t restore_uaddrs[KHUSH_MAX_KBUF_PATCHES];
     struct khush_kbuf_patch patches[KHUSH_MAX_KBUF_PATCHES];
+};
+
+struct khush_pending_reply {
+    uint32_t req_idx;
+    uint8_t  rmode;
+    int8_t   sidx;
+    int8_t   exc_slot;
+    uint8_t  pad;
 };
 
 struct khush_tid_slot {
     uint32_t tid;
     uint32_t uid;
     uint32_t gen;
-    uint32_t pending_req_idx;
     uint32_t bulk_budget;
     uint8_t  in_use;
     int8_t   patch_slot;
-    int8_t   exc_slot;
-    uint8_t  pending_rmode;
-    int8_t   pending_sidx;
+    uint8_t  reply_depth;
+    uint8_t  pad;
+    struct khush_pending_reply replies[KHUSH_REPLY_STACK_DEPTH];
 };
 
 struct khush_stats {
@@ -253,6 +268,7 @@ struct khush_stats {
     uint64_t dents_filtered;
     uint64_t prio_filtered;
     uint64_t logs_suppressed;
+    uint64_t policy_drops;
 };
 
 struct khush_ioctl_ctx {
@@ -285,6 +301,7 @@ struct khush_state {
     volatile int intent_uri_flat;
     volatile int ino_calib_ok;
     volatile int task_calib_ok;
+    volatile uint32_t sdk_int;
     int          tx_staging;
 
     volatile int      watched_count;
@@ -298,9 +315,12 @@ struct khush_state {
 
     struct khush_policy_bank banks[2];
 
-    struct khush_tx_rule tx_rules[KHUSH_MAX_TX_RULES];
-    int tx_rule_count;
-    uint8_t tx_code_lut[KHUSH_IFACE_MAX + 1][256];
+    struct khush_tx_rule tx_rules[2][KHUSH_MAX_TX_RULES];
+    volatile int tx_rule_count;
+    int tx_rule_counts[2];
+    uint8_t tx_code_lut[2][KHUSH_IFACE_MAX + 1][256];
+    volatile uint32_t codes_active;
+    int codes_staging;
 
     khush_lock_t log_lock;
     struct khush_log_suppress_entry log_suppress[KHUSH_MAX_WATCHED_UIDS];
@@ -321,6 +341,7 @@ extern const char   *khush_os_backend_name(void);
 
 extern void          khush_os_on_gate_change(uint32_t new_gate);
 extern int           khush_os_probes_synced(void);
+extern void          khush_os_relax(void);
 
 static inline int khush_gate_open(uint32_t gate_bit)
 {
@@ -446,6 +467,7 @@ static inline void khush_ascii_to_u16(uint16_t *dst, const char *ascii, uint32_t
 
 void     khush_policy_init(void);
 void     khush_policy_set_enabled(int on);
+void     khush_policy_set_sdk(uint32_t sdk);
 void     khush_policy_set_counts_ex(uint32_t apps_hidden, uint32_t launcher_hidden,
                                     uint32_t boot_hidden, uint32_t iso_apps_hidden,
                                     uint32_t iso_launcher_hidden, uint32_t iso_boot_hidden);
@@ -454,6 +476,9 @@ void     khush_policy_tx_begin(void);
 void     khush_policy_tx_commit(void);
 void     khush_policy_tx_abort(void);
 void     khush_policy_clear(void);
+void     khush_policy_codes_begin(void);
+void     khush_policy_codes_commit(void);
+void     khush_policy_codes_abort(void);
 void     khush_policy_reset_codes(void);
 int      khush_policy_watch_add_ex(uint32_t uid, uint32_t flags, const char *pkg);
 int      khush_policy_watch_add(uint32_t uid, uint32_t flags);
@@ -528,6 +553,7 @@ static inline int khush_should_suppress_writev(uint32_t uid, const void *iov_uad
 }
 
 void     khush_binder_state_init(void);
+void     khush_binder_clear_sessions(void);
 int      khush_binder_plan_tx(uint32_t uid, uint32_t tid, const void *tr_ptr,
                               int *dead_target_out);
 int      khush_binder_tid_has_patches(uint32_t tid);
