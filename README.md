@@ -88,7 +88,7 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
 ## Installation
 
 1. Make sure the device is **VEUX (SM6375)**.
-2. Make sure the installed ROM/vendor environment is the supported **Android 13 stock ROM / stock vendor base**.
+2. Stock: **Android 13** (MIUI 14 / HyperOS 1). Custom ROMs with Android 13–17: use the ZIP only; not booted yet, keep a way back.
 3. Keep a known-good boot image or recovery / rollback method available.
 4. Download the matching **AnyKernel3 ZIP** or `boot.img`. The ZIP keeps the ramdisk and device tree of your ROM (stock Android 13, custom ROMs with Android 13–17; custom ROMs are checked by configuration and drivers, not booted yet). `boot.img` contains the **stock** ramdisk: stock ROM only. The current builds are produced as artifacts by the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set (BakaSU 35157 / SUSFS 2.3.0, pre-KHush).
 5. Flash only the file matching the intended installation method.
