@@ -21,6 +21,7 @@ def dump(tag, path):
 def main():
     variant, rest = a.take_variant(sys.argv[1:])
     label = rest[rest.index("--kernel") + 1]
+    a.install_git_retry(); a.install_susfs_port(); a.install_bakasu_normalizer()
     device = a.install_host_hooks()
     a.install_variant(device, variant)
     real = e.run
