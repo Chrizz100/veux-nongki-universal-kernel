@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Put a VEUX kernel into the boot.img of your own ROM. No root, only Python 3.8+ (PC or Termux).
+
+    python veux_make_boot.py ROM KERNEL [-o OUT]
+
+ROM     the ROM zip that is installed on the phone (with payload.bin or boot.img inside), or its boot.img
+KERNEL  a VEUX AnyKernel3 zip, a VEUX *_boot.img or a raw Image
+
+Ramdisk, Android version, security patch and command line stay those of the ROM; only the kernel changes.
+"""
+import argparse, bz2, hashlib, lzma, re, struct, sys, zipfile
+from pathlib import Path
+
+PAGE, PARTITION = 4096, 134217728
+ARM64_MAGIC = b"ARM\x64"
+
+
+class Refused(Exception):
+    pass
+
+
+def need(ok, why):
+    if not ok:
+        raise Refused(why)
+
+
+def pad(data, size=PAGE):
+    return data + b"\0" * (-len(data) % size)
+
+
+# --- boot.img, header version 3 ---------------------------------------------------------------------------
+
+def parse_boot(data, what):
+    need(data[:8] == b"ANDROID!", f"{what}: not a boot image")
+    kernel, ramdisk = struct.unpack_from("<II", data, 8)
+    version = struct.unpack_from("<I", data, 40)[0]
+    need(version == 3, f"{what}: boot header version {version}, veux uses 3 (wrong device or vendor_boot.img?)")
+    start = PAGE + len(pad(b"\0" * kernel))
+    need(kernel > 0 and start + ramdisk <= len(data), f"{what}: truncated")
+    return {"header": data[:PAGE], "kernel": data[PAGE:PAGE + kernel], "ramdisk": data[start:start + ramdisk]}
+
+
+def rom_text(boot):
+    v = struct.unpack_from("<I", boot["header"], 16)[0]
+    return f"security patch {2000 + (v >> 4 & 127)}-{v & 15:02d}, ramdisk {len(boot['ramdisk'])} bytes"
+
+
+# --- AVB: keep the ROM's properties, write the new hash, unsigned (needs an unlocked bootloader anyway) ----
+
+def avb_parts(data):
+    """Salt and property descriptors of an existing hash footer, or None."""
+    foot = data[-64:]
+    if foot[:4] != b"AVBf":
+        return None
+    offset, size = struct.unpack_from(">QQ", foot, 20)
+    meta = data[offset:offset + size]
+    need(meta[:4] == b"AVB0", "ROM boot.img: damaged AVB data")
+    auth = struct.unpack_from(">Q", meta, 12)[0]
+    desc_offset, desc_size = struct.unpack_from(">QQ", meta, 96)
+    pos, end = 256 + auth + desc_offset, 256 + auth + desc_offset + desc_size
+    need(end <= len(meta), "ROM boot.img: damaged AVB data")
+    salt, props = None, []
+    while pos < end:
+        tag, following = struct.unpack_from(">QQ", meta, pos)
+        raw = meta[pos:pos + 16 + following]
+        if tag == 0:
+            props.append(raw)
+        elif tag == 2:
+            name, salt_len, _ = struct.unpack_from(">III", raw, 56)
+            need(raw[132:132 + name] == b"boot", "ROM boot.img: the AVB data is for another partition")
+            salt = raw[132 + name:132 + name + salt_len]
+        pos += 16 + following
+    return (salt, props) if salt is not None else None
+
+
+def add_footer(image, salt, props):
+    digest = hashlib.sha256(salt + image).digest()
+    body = struct.pack(">Q32sIIII60s", len(image), b"sha256", 4, len(salt), len(digest), 0, b"") + b"boot" + salt + digest
+    body = pad(body, 8)
+    descriptors = struct.pack(">QQ", 2, len(body)) + body + b"".join(props)
+    aux = pad(descriptors, 64)
+    header = bytearray(256)
+    struct.pack_into(">4sIIQQI", header, 0, b"AVB0", 1, 0, 0, len(aux), 0)
+    for at in (64, 80):   # no key, no key metadata: both point behind the descriptors
+        struct.pack_into(">QQ", header, at, len(descriptors), 0)
+    struct.pack_into(">QQ", header, 96, 0, len(descriptors))
+    header[128:128 + 13] = b"avbtool 1.2.0"
+    meta = bytes(header) + aux
+    need(len(image) + len(pad(meta)) + PAGE <= PARTITION, "the kernel does not fit into the boot partition")
+    footer = struct.pack(">4sIIQQQ28s", b"AVBf", 1, 0, len(image), len(image), len(meta), b"")
+    return image + meta + b"\0" * (PARTITION - len(image) - len(meta) - 64) + footer
+
+
+# --- input files --------------------------------------------------------------------------------------------
+
+def varint(buf, pos):
+    value = shift = 0
+    while True:
+        byte = buf[pos]
+        pos += 1
+        value |= (byte & 127) << shift
+        if byte < 128:
+            return value, pos
+        shift += 7
+
+
+def fields(buf):
+    """Minimal protobuf reader: (field number, value)."""
+    pos = 0
+    while pos < len(buf):
+        key, pos = varint(buf, pos)
+        kind = key & 7
+        if kind == 0:
+            value, pos = varint(buf, pos)
+        elif kind == 2:
+            size, pos = varint(buf, pos)
+            value, pos = buf[pos:pos + size], pos + size
+        else:
+            size = {1: 8, 5: 4}.get(kind)
+            need(size, "payload.bin: unknown format")
+            value, pos = buf[pos:pos + size], pos + size
+        yield key >> 3, value
+
+
+def boot_from_payload(f):
+    head = f.read(24)
+    need(head[:4] == b"CrAU", "payload.bin: unknown format")
+    version, manifest_size, signature_size = struct.unpack(">QQI", head[4:])
+    need(version == 2, f"payload.bin: unknown version {version}")
+    manifest = list(fields(f.read(manifest_size)))
+    base = 24 + manifest_size + signature_size
+    block = next((v for k, v in manifest if k == 3), 4096)
+    for part in (list(fields(v)) for k, v in manifest if k == 13):
+        if next(v for k, v in part if k == 1) != b"boot":
+            continue
+        info = dict(fields(next(v for k, v in part if k == 7)))
+        out = bytearray(info[1])
+        for op in (list(fields(v)) for k, v in part if k == 8):
+            one = dict(op)
+            kind = one.get(1, 0)
+            need(kind in (0, 1, 6, 7, 8), "this is an incremental update or uses an unknown compression; use the full ROM zip or its boot.img")
+            data = b""
+            if kind in (0, 1, 8):
+                f.seek(base + one.get(2, 0))
+                data = f.read(one[3])
+                need(8 not in one or hashlib.sha256(data).digest() == one[8], "payload.bin: damaged, download it again")
+                data = {0: bytes, 1: bz2.decompress, 8: lzma.decompress}[kind](data)
+            at = 0
+            for extent in (dict(fields(v)) for k, v in op if k == 6):
+                size = extent[2] * block
+                chunk = data[at:at + size]
+                start = extent.get(1, 0) * block
+                out[start:start + len(chunk)] = chunk
+                at += size
+        need(hashlib.sha256(out).digest() == info[2], "boot.img from payload.bin: checksum mismatch")
+        return bytes(out)
+    raise Refused("payload.bin: no boot partition inside")
+
+
+def read_rom(path):
+    with path.open("rb") as f:
+        magic = f.read(8)
+    if magic == b"ANDROID!":
+        return path.read_bytes()
+    need(zipfile.is_zipfile(path), f"{path.name}: neither a ROM zip nor a boot.img")
+    with zipfile.ZipFile(path) as z:
+        names = z.namelist()
+        need("anykernel.sh" not in names, f"{path.name} is a kernel zip; the ROM comes first, then the kernel")
+        if "payload.bin" in names:
+            with z.open("payload.bin") as f:
+                return boot_from_payload(f)
+        found = [n for n in names if n.split("/")[-1] == "boot.img"]
+        need(len(found) == 1, f"{path.name}: no payload.bin and no single boot.img inside")
+        return z.read(found[0])
+
+
+def read_kernel(path):
+    if zipfile.is_zipfile(path):
+        with zipfile.ZipFile(path) as z:
+            need("Image" in z.namelist(), f"{path.name}: no Image inside; use the VEUX AnyKernel3 zip")
+            data = z.read("Image")
+    else:
+        data = path.read_bytes()
+        if data[:8] == b"ANDROID!":
+            data = parse_boot(data, path.name)["kernel"]
+    need(data[56:60] == ARM64_MAGIC, f"{path.name}: no arm64 kernel")
+    banner = re.search(rb"Linux version (5\.4\.\d+[^ ]*)", data)
+    need(banner, f"{path.name}: not a Linux 5.4 kernel, wrong device")
+    return data, banner.group(1).decode()
+
+
+def build(rom, kernel):
+    old = parse_boot(rom, "ROM boot.img")
+    need(old["kernel"][56:60] != ARM64_MAGIC or re.search(rb"Linux version 5\.4\.", old["kernel"]),
+         "ROM boot.img: its kernel is not 5.4, this is not a veux ROM")
+    header = bytearray(old["header"])
+    struct.pack_into("<I", header, 8, len(kernel))
+    image = bytes(header) + pad(kernel) + pad(old["ramdisk"])
+    salt, props = avb_parts(rom) or (hashlib.sha256(old["ramdisk"]).digest(), [])
+    result = add_footer(image, salt, props)
+    new = parse_boot(result, "result")
+    need(new["kernel"] == kernel and new["ramdisk"] == old["ramdisk"] and new["header"][12:] == old["header"][12:]
+         and len(result) == PARTITION, "self check failed")
+    return result, old
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("rom", type=Path)
+    p.add_argument("kernel", type=Path)
+    p.add_argument("-o", "--output", type=Path)
+    args = p.parse_args(argv)
+    try:
+        for path in (args.rom, args.kernel):
+            need(path.is_file(), f"file not found: {path}")
+        kernel, version = read_kernel(args.kernel)
+        rom = read_rom(args.rom)
+        result, old = build(rom, kernel)
+        out = args.output or Path(f"boot-{version.split('-')[0]}-{args.rom.stem}.img")
+        backup = out.with_name("original-" + out.name)
+        for path in (out, backup):
+            need(not path.exists(), f"{path} already exists")
+        backup.write_bytes(rom)
+        out.write_bytes(result)
+    except (Refused, zipfile.BadZipFile, lzma.LZMAError, struct.error, IndexError, KeyError, StopIteration) as error:
+        print(f"STOPPED: {error or type(error).__name__}", file=sys.stderr)
+        return 1
+    print(f"ROM:      {rom_text(old)}\nKernel:   {version}\nNew:      {out}\n          sha256 {hashlib.sha256(result).hexdigest()}"
+          f"\nOriginal: {backup} (keep it, this is the way back)\n\nfastboot flash boot {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -79,6 +79,7 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_susfs_port.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_make_boot.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |

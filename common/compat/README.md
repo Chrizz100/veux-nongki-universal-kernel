@@ -19,4 +19,5 @@ watchdog, tz-log, rdbg, cache error counters) and Xiaomi's sim tray, fuse and to
 5.4.274 runs without them.
 
 `AnyKernel.zip` keeps the DTB and ramdisk of the installed ROM and accepts Android 13 to 17.
-`boot.img` contains the stock Android 13 ramdisk: stock ROM only.
+The `*_boot.img` of a build contains the stock Android 13 ramdisk (`V816.0.12.0.TKCMIXM`): stock ROM only.
+`tools/veux_make_boot.py` makes one for any other ROM from that ROM's own `boot.img`.

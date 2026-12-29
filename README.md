@@ -89,11 +89,37 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
 ## Installation
 
 1. Make sure the device is **VEUX (SM6375)**.
-2. Stock: **Android 13** (MIUI 14 / HyperOS 1). Custom ROMs with Android 13–17: use the ZIP only; not booted yet, keep a way back.
-3. Keep a known-good boot image or recovery / rollback method available.
-4. Download the matching **AnyKernel3 ZIP** or `boot.img`. The ZIP keeps the ramdisk and device tree of your ROM (stock Android 13, custom ROMs with Android 13–17; custom ROMs are checked by configuration and drivers, not booted yet). `boot.img` contains the **stock** ramdisk: stock ROM only. The current builds are produced as artifacts by the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set (BakaSU 35157 / SUSFS 2.3.0, pre-KHush).
+2. Unlocked bootloader. Stock: **Android 13** (MIUI 14 / HyperOS 1). Custom ROMs: Android 13–17; checked by configuration and drivers, not booted yet.
+3. Keep the original `boot.img` of your ROM. It is the way back: `fastboot flash boot original.img`.
+4. Pick the file (the current builds are artifacts of the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set):
+
+   |Phone|File|
+   |-|-|
+   |already rooted|**AnyKernel3 ZIP** with a kernel flasher app|
+   |not rooted, stock or custom ROM|your own **`boot.img`**, see below|
+   |not rooted, stock Global `V816.0.12.0.TKCMIXM`|the `*_boot.img` from the build|
+
+   The `*_boot.img` from the build contains the ramdisk of exactly that stock version. Never flash it on a custom ROM, and prefer your own image on other stock versions.
 5. Flash only the file matching the intended installation method.
-6. Reboot and verify:
+
+### First installation without root
+
+`tools/veux_make_boot.py` puts the VEUX kernel into the `boot.img` of your own ROM. Ramdisk, Android version and security patch stay those of the ROM. It needs Python 3 and no root, on a PC or in Termux on the phone:
+
+```
+python veux_make_boot.py ROM.zip VEUX-AnyKernel3.zip
+```
+
+`ROM.zip` is the full ROM zip of the version **installed on the phone** (custom or stock, not an incremental update); its `boot.img` works as well. The result is the new image and an `original-…` copy as the way back. Then, on the PC with the phone in fastboot mode:
+
+```
+fastboot flash boot boot-5.4.xxx-ROM.img
+fastboot reboot
+```
+
+After the installation:
+
+1. Reboot and verify:
 
    * kernel version
    * BakaSU status
