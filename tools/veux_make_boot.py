@@ -8,7 +8,7 @@ KERNEL  a VEUX AnyKernel3 zip, a VEUX *_boot.img or a raw Image
 
 Ramdisk, Android version, security patch and command line stay those of the ROM; only the kernel changes.
 """
-import argparse, bz2, hashlib, lzma, re, struct, sys, zipfile
+import argparse, bz2, hashlib, io, lzma, re, struct, sys, time, urllib.error, urllib.request, zipfile
 from pathlib import Path
 
 PAGE, PARTITION = 4096, 134217728
@@ -157,21 +157,103 @@ def boot_from_payload(f):
     raise Refused("payload.bin: no boot partition inside")
 
 
+class Remote(io.RawIOBase):
+    """A file on a web server, read in pieces, so that only the boot part of a 4 GB ROM is downloaded."""
+
+    def __init__(self, url):
+        super().__init__()
+        need(url.startswith("https://"), "only https links")
+        self.url, self.pos, self.loaded = url, 0, 0
+        self.size = int(self._get(0, 0)[1].rsplit("/", 1)[1])
+
+    def _get(self, first, last):
+        for attempt in range(5):
+            try:
+                ask = urllib.request.Request(self.url, headers={"Range": f"bytes={first}-{last}", "User-Agent": "veux-make-boot"})
+                with urllib.request.urlopen(ask, timeout=60) as answer:
+                    need(answer.status == 206, "the server cannot send parts of the file; download the ROM zip yourself")
+                    data = answer.read()
+                    if len(data) == last - first + 1:
+                        return data, answer.headers["Content-Range"]
+            except urllib.error.HTTPError as error:
+                need(error.code >= 500, f"the server answers {error.code} for {self.url}")
+            except OSError:
+                pass
+            time.sleep(2 * attempt + 1)
+        raise Refused(f"no connection to {self.url}")
+
+    def readable(self):
+        return True
+
+    def seekable(self):
+        return True
+
+    def tell(self):
+        return self.pos
+
+    def seek(self, offset, whence=0):
+        self.pos = offset + (0, self.pos, self.size)[whence]
+        return self.pos
+
+    def readinto(self, buffer):
+        count = min(len(buffer), self.size - self.pos)
+        if count <= 0:
+            return 0
+        buffer[:count] = self._get(self.pos, self.pos + count - 1)[0]
+        self.pos += count
+        self.loaded += count
+        return count
+
+
+class Window:
+    """A stored (uncompressed) zip member as a file; ZipExtFile would read everything in between."""
+
+    def __init__(self, f, start):
+        self.f, self.start = f, start
+        f.seek(start)
+
+    def seek(self, offset):
+        self.f.seek(self.start + offset)
+
+    def read(self, count):
+        data = self.f.read(count)
+        need(len(data) == count, "payload.bin: truncated")
+        return data
+
+
+def boot_from_zip(f, name):
+    with zipfile.ZipFile(f) as z:
+        names = z.namelist()
+        need("anykernel.sh" not in names, f"{name} is a kernel zip; the ROM comes first, then the kernel")
+        if "payload.bin" in names:
+            info = z.getinfo("payload.bin")
+            if info.compress_type != zipfile.ZIP_STORED:
+                with z.open(info) as member:
+                    return boot_from_payload(member)
+            f.seek(info.header_offset)
+            head = f.read(30)
+            need(head[:4] == b"PK\3\4", f"{name}: damaged zip")
+            return boot_from_payload(Window(f, info.header_offset + 30 + sum(struct.unpack_from("<HH", head, 26))))
+        found = [n for n in names if n.split("/")[-1] == "boot.img"]
+        need(len(found) == 1, f"{name}: no payload.bin and no single boot.img inside")
+        return z.read(found[0])
+
+
+def read_url(url):
+    remote = Remote(url)
+    data = boot_from_zip(io.BufferedReader(remote, 1 << 20), url.rsplit("/", 1)[-1])
+    print(f"Loaded:   {remote.loaded >> 20} of {remote.size >> 20} MB from {url.split('/')[2]}")
+    return data
+
+
 def read_rom(path):
     with path.open("rb") as f:
         magic = f.read(8)
     if magic == b"ANDROID!":
         return path.read_bytes()
     need(zipfile.is_zipfile(path), f"{path.name}: neither a ROM zip nor a boot.img")
-    with zipfile.ZipFile(path) as z:
-        names = z.namelist()
-        need("anykernel.sh" not in names, f"{path.name} is a kernel zip; the ROM comes first, then the kernel")
-        if "payload.bin" in names:
-            with z.open("payload.bin") as f:
-                return boot_from_payload(f)
-        found = [n for n in names if n.split("/")[-1] == "boot.img"]
-        need(len(found) == 1, f"{path.name}: no payload.bin and no single boot.img inside")
-        return z.read(found[0])
+    with path.open("rb") as f:
+        return boot_from_zip(f, path.name)
 
 
 def read_kernel(path):
