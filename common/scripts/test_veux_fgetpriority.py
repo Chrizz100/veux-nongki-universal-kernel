@@ -192,7 +192,7 @@ class WiringTests(unittest.TestCase):
                     "compat_gate": {"kernel": "5.4.274", "gates": dict.fromkeys(gate.GATES, {}),
                                     "bases": {"stock": "PASS", "custom": "PASS"},
                                     "hardware": {"stock": 1, "custom": 1}},
-                    "android_versions": gate.ANDROID_VERSIONS, "static_boot_sha256": "x",
+                    "android_versions": gate.ANDROID_VERSIONS, "devices": gate.DEVICES, "static_boot_sha256": "x",
                     "emulator": {"status": "PASS", "kernel": "5.4.274", "boot_sha256": "x",
                                  "tests": sorted(emulator.TESTS)}}
             device = types.SimpleNamespace(verify_results=lambda args: None)

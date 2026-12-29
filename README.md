@@ -89,7 +89,7 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
 
 ## Installation
 
-1. Make sure the device is **VEUX (SM6375)**.
+1. Make sure the device is **VEUX** or its Indian model **PEUX** (SM6375).
 2. Unlocked bootloader. Stock: **Android 13** (MIUI 14 / HyperOS 1). Custom ROMs: Android 13–17; checked by configuration and drivers, not booted yet.
 3. Keep the original `boot.img` of your ROM. It is the way back: `fastboot flash boot original.img`.
 4. Pick the file (the current builds are artifacts of the GitHub Actions workflows; the published `v1.0.0-beta1` release is an older component set):
@@ -151,7 +151,7 @@ After the installation:
 
 ## Important
 
-* **VEUX / SM6375 only**
+* **VEUX / PEUX (SM6375) only**; PEUX is covered by the same driver and emulator checks, not booted yet
 * **Validated target: Android 13 stock ROM / stock vendor**
 * Android 11, Android 12 and Android 14 are currently **not validated**
 * A custom ROM may use a compatible vendor base, but that does **not** automatically make it supported

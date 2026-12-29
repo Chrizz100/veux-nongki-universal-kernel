@@ -32,6 +32,8 @@ import veux_update_engine as e
 DATA = e.REPO / "common/compat"
 DIAG = e.REPO / "common/diagnostics/config-5.4.274-diag10"
 ANDROID_VERSIONS = "13-17"
+# peux is the Indian model; Xiaomi ships one stock dtbo.img with the device trees of both.
+DEVICES = ["veux", "peux"]
 GATES = ("stock_rom", "stock_tested", "google_r", "google_s", "custom")
 BASES = {"stock": ("stock_rom", "stock_tested", "google_r"), "custom": ("google_s", "custom")}
 
@@ -219,23 +221,25 @@ def check_hardware(label, image):
 
 
 def open_versions(package_kernel):
-    """The frozen packager locks the zip to Android 13; allow 13 to 17 (same Image, same check)."""
+    """The frozen packager locks the zip to veux with Android 13; allow DEVICES and 13 to 17 (same Image)."""
     def wrapped(image, targets, result, work, public):
         package = package_kernel(image, targets, result, work, public)
         with zipfile.ZipFile(package) as z:
             members = [(info, z.read(info)) for info in z.infolist()]
-        old, new = b"\nsupported.versions=13\n", f"\nsupported.versions={ANDROID_VERSIONS}\n".encode()
+        old = b"\ndevice.name1=veux\nsupported.versions=13\n"
+        names = "".join(f"device.name{i}={name}\n" for i, name in enumerate(DEVICES, 1))
+        new = f"\n{names}supported.versions={ANDROID_VERSIONS}\n".encode()
         e.require([data.count(old) for info, data in members if info.filename == "anykernel.sh"] == [1],
-                  "Android version lock changed")
+                  "device or Android version lock changed")
         with zipfile.ZipFile(package, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             for info, data in members:
                 z.writestr(info, data.replace(old, new) if info.filename == "anykernel.sh" else data)
         with zipfile.ZipFile(package) as z:
             e.require(z.testzip() is None and new in z.read("anykernel.sh")
                       and z.read("Image") == Path(image).read_bytes(), "invalid package after the version change")
-        result.update(package_sha256=e.digest(package), android_versions=ANDROID_VERSIONS)
+        result.update(package_sha256=e.digest(package), android_versions=ANDROID_VERSIONS, devices=DEVICES)
         e.write_json(Path(public) / "PACKAGE-STATUS.json", result)
-        print(f"PACKAGE {result['kernel']} accepts Android {ANDROID_VERSIONS}", flush=True)
+        print(f"PACKAGE {result['kernel']} accepts {'/'.join(DEVICES)}, Android {ANDROID_VERSIONS}", flush=True)
         return package
     return wrapped
 
@@ -297,7 +301,8 @@ def verify_result(label, row):
     e.require(set(report.get("gates", {})) == set(GATES) and set(report.get("bases", {})) == set(BASES)
               and set(report["bases"].values()) <= {"PASS", "OPEN"}
               and set(report.get("hardware", {})) == set(BASES)
-              and row.get("android_versions") == ANDROID_VERSIONS, "incomplete compat gate result: " + label)
+              and row.get("android_versions") == ANDROID_VERSIONS
+              and row.get("devices") == DEVICES, "incomplete compat gate result: " + label)
 
 
 def main(argv=None):

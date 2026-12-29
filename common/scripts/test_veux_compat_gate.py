@@ -129,7 +129,7 @@ class HardwareTests(unittest.TestCase):
 
 
 class PackageTests(unittest.TestCase):
-    def package(self, lock="13"):
+    def package(self, lock="13", device="veux"):
         with tempfile.TemporaryDirectory() as tmp:
             image, target = Path(tmp) / "Image", Path(tmp) / "k.zip"
             image.write_bytes(b"kernel")
@@ -137,7 +137,7 @@ class PackageTests(unittest.TestCase):
             def frozen(*_):
                 with zipfile.ZipFile(target, "w") as z:
                     z.writestr("Image", b"kernel")
-                    z.writestr("anykernel.sh", f"a\nsupported.versions={lock}\nb\n")
+                    z.writestr("anykernel.sh", f"a\ndevice.name1={device}\nsupported.versions={lock}\nb\n")
                 return target
             result = {"kernel": "5.4.300"}
             g.open_versions(frozen)(image, {}, result, tmp, tmp)
@@ -145,12 +145,14 @@ class PackageTests(unittest.TestCase):
             with zipfile.ZipFile(target) as z:
                 return z.read("anykernel.sh").decode()
 
-    def test_zip_accepts_android_13_to_17(self):
-        self.assertEqual(self.package(), "a\nsupported.versions=13-17\nb\n")
+    def test_zip_accepts_both_models_and_android_13_to_17(self):
+        self.assertEqual(self.package(), "a\ndevice.name1=veux\ndevice.name2=peux\nsupported.versions=13-17\nb\n")
 
     def test_changed_packager_is_noticed(self):
         with self.assertRaises(e.Blocked):
             self.package(lock="12")
+        with self.assertRaises(e.Blocked):
+            self.package(device="sweet")
 
 
 class HookTests(unittest.TestCase):
@@ -189,7 +191,7 @@ class HookTests(unittest.TestCase):
         self.assertIn("CFI_CLANG", align)
         self.assertEqual(calls[2][0], ["make", "olddefconfig"])
         self.assertEqual(result["compat_gate"]["bases"]["stock"], "PASS")
-        g.verify_result("5.4.300", dict(result, android_versions="13-17"))
+        g.verify_result("5.4.300", dict(result, android_versions="13-17", devices=["veux", "peux"]))
         with self.assertRaises(e.Blocked):   # a zip that is still locked to Android 13
             g.verify_result("5.4.300", result)
 
