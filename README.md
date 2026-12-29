@@ -95,16 +95,25 @@ An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before
 
    |Phone|File|
    |-|-|
-   |already rooted|**AnyKernel3 ZIP** with a kernel flasher app|
-   |not rooted, stock or custom ROM|your own **`boot.img`**, see below|
-   |not rooted, stock Global `V816.0.12.0.TKCMIXM`|the `*_boot.img` from the build|
+   |custom ROM, rooted or not|**AnyKernel3 ZIP** in the recovery, see below|
+   |stock ROM, already rooted|**AnyKernel3 ZIP** with a kernel flasher app|
+   |stock ROM, not rooted, Global `V816.0.12.0.TKCMIXM`|the `*_boot.img` from the build|
+   |stock ROM, not rooted, other version|your own **`boot.img`**, see below|
 
-   The `*_boot.img` from the build contains the ramdisk of exactly that stock version. Never flash it on a custom ROM, and prefer your own image on other stock versions.
+   The `*_boot.img` from the build contains the ramdisk of exactly that stock version. Never flash it on a custom ROM.
 5. Flash only the file matching the intended installation method.
 
 ### First installation without root
 
-`tools/veux_make_boot.py` puts the VEUX kernel into the `boot.img` of your own ROM. Ramdisk, Android version and security patch stay those of the ROM. It needs Python 3 and no root, on a PC or in Termux on the phone:
+**Custom ROM:** the ZIP needs no root and no `boot.img`. It replaces only the kernel and works with the ramdisk that is already on the phone. Boot into the recovery that came with the ROM, choose "Apply update" > "Apply from ADB" and run on the PC:
+
+```
+adb sideload VEUX-AnyKernel3.zip
+```
+
+The recovery may say that the signature check failed, because the ZIP is not signed by the ROM's maker; confirm to continue. Then reboot.
+
+**Stock ROM, or no working recovery:** `tools/veux_make_boot.py` puts the VEUX kernel into the `boot.img` of your own ROM. Ramdisk, Android version and security patch stay those of the ROM. It needs Python 3 and no root, on a PC or in Termux on the phone:
 
 ```
 python veux_make_boot.py ROM.zip VEUX-AnyKernel3.zip
