@@ -152,6 +152,23 @@ def evaluate(label, data):
     return report
 
 
+# SCHED_DEBUG (a stock ROM requirement) does not compile in these sources: PM() uses a macro that is
+# not there. Same correction as the reviewed sched-debug-pm.patch of the device-tested 5.4.274.
+SCHED_DEBUG_FIX = ("#define   PM(F, M) __PS(#F, p->F & (M))",
+                   '#define   PM(F, M) SEQ_printf(m, "%-45s:%21Ld\\n", #F, (long long)(p->F & (M)))')
+
+
+def fix_sched_debug(src):
+    path = Path(src) / "kernel/sched/debug.c"
+    text = path.read_text(encoding="utf-8")
+    old, new = SCHED_DEBUG_FIX
+    if text.count(old) != 1 or re.search(r"^#define\s+__PS\(", text, re.M):
+        return False
+    path.write_text(text.replace(old, new), encoding="utf-8")
+    print("COMPAT: corrected the PM() macro in kernel/sched/debug.c", flush=True)
+    return True
+
+
 def align_argv(src, config, values):
     argv = [Path(src) / "scripts/config", "--file", config]
     for key in ALIGN + (ALIGN_LTO if values.get("CONFIG_LTO_CLANG") == "y" else ()):
@@ -180,6 +197,7 @@ def compile_checked(compile_kernel):
             if kwargs.get("log") == work / "configure.log":
                 e.require(not seen, "configured twice")
                 env = kwargs.get("env")
+                fix_sched_debug(state["source"])
                 original(align_argv(state["source"], config, options(config.read_bytes())),
                          cwd=Path(state["source"]), env=env)
                 original(argv, *args, **dict(kwargs, log=work / "compat-align.log"))

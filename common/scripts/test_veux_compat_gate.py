@@ -82,6 +82,8 @@ class HookTests(unittest.TestCase):
             work = Path(tmp)
             (work / "build").mkdir()
             (work / "build/.config").write_bytes(config)
+            (work / "kernel/sched").mkdir(parents=True)
+            (work / "kernel/sched/debug.c").write_text("int x;\n")
 
             def fake_run(argv, *args, **kwargs):
                 calls.append(([str(x) for x in argv], kwargs.get("log")))
@@ -110,6 +112,18 @@ class HookTests(unittest.TestCase):
     def test_config_that_changes_during_the_build_is_refused(self):
         with self.assertRaises(e.Blocked):
             self.compile(encode(fitting()), change_later=True)
+
+    def test_sched_debug_correction_is_the_one_of_the_tested_274(self):
+        patch = (g.DIAG / "sched-debug-pm.patch").read_text()
+        for sign, line in zip("-+", g.SCHED_DEBUG_FIX):
+            self.assertIn(f"\n{sign}{line}\n", patch)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "kernel/sched/debug.c"
+            path.parent.mkdir(parents=True)
+            path.write_text(g.SCHED_DEBUG_FIX[0] + "\n")
+            self.assertTrue(g.fix_sched_debug(tmp))
+            self.assertEqual(path.read_text(), g.SCHED_DEBUG_FIX[1] + "\n")
+            self.assertFalse(g.fix_sched_debug(tmp))
 
     def test_cfi_is_only_requested_with_lto(self):
         self.assertNotIn("CFI_CLANG", g.align_argv("/s", "/c", {"CONFIG_LTO_CLANG": "n"}))
