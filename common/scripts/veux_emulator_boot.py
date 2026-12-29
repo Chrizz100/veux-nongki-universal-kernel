@@ -36,7 +36,7 @@ BAD = re.compile(r"Kernel panic|kernel BUG at|Internal error|\bOops\b|\bBUG:|WAR
 STOCK_STEPS = ("init first stage started", "SELinux: Loaded policy", "init second stage started", "starting service 'recovery'")
 TESTS = {"programs_32bit", "programs_parallel", "memory", "two_cpus", "cpu_off_and_on", "programs_64bit",
          "ext4_write", "overlay_write", "network_loopback", "binder_control", "memory_pressure_psi",
-         "bakasu_answers", "susfs_answers", "app_gets_no_root",
+         "bakasu_answers", "susfs_answers", "khush_answers", "app_gets_no_root",
          *("filesystem_" + f for f in ("ext4", "f2fs", "erofs", "fuse", "overlay", "incremental-fs", "vfat")),
          *("mount_" + f for f in ("binder", "selinuxfs", "cgroup2", "bpf", "configfs", "pstore"))}
 
@@ -143,7 +143,7 @@ def boot(kernel, initrd, work, done, seconds):
                 process.wait()
 
 
-def judge_system(rows, bakasu=None, susfs=None):
+def judge_system(rows, bakasu=None, susfs=None, khush=None):
     faults = [x for x in rows if BAD.search(x)]
     text = "\n".join(rows)
     passed = set(re.findall(r"VEUXTEST PASS (\S+)", text))
@@ -151,8 +151,8 @@ def judge_system(rows, bakasu=None, susfs=None):
     if "VEUXTEST END" not in text:
         faults.append("the test system did not reach its end; last message: " + (rows[-1] if rows else "none"))
     faults += ["test did not run: " + t for t in sorted(TESTS - passed) if f"FAIL {t}:" not in text]
-    info = dict(re.findall(r"(bakasu|uapi|susfs)=(\S+)", text))
-    for name, wanted in (("bakasu", bakasu), ("susfs", susfs)):
+    info = dict(re.findall(r"(bakasu|uapi|susfs|khush_ver)=(\S+)", text))
+    for name, wanted in (("bakasu", bakasu), ("susfs", susfs), ("khush_ver", khush)):
         if wanted is not None and info.get(name, "").lstrip("v") != str(wanted).lstrip("v"):
             faults.append(f"{name} answers {info.get(name)}, expected {wanted}")
     return faults, info, sorted(passed & TESTS)
@@ -163,12 +163,12 @@ def judge_stock(rows):
     return faults + ["stock init did not get to: " + s for s in STOCK_STEPS if not any(s in x for x in rows)]
 
 
-def check(boot_img, busybox, clang, work, label="kernel", bakasu=None, susfs=None, seconds=300):
+def check(boot_img, busybox, clang, work, label="kernel", bakasu=None, susfs=None, khush=None, seconds=300):
     work = Path(work)
     kernel, ramdisk = split_boot(boot_img)
     rows = boot(kernel, test_system(busybox, clang, work), work, lambda r: any("VEUXTEST END" in x for x in r), seconds)
     (work / "emulator-system.log").write_text("\n".join(rows) + "\n")
-    faults, info, passed = judge_system(rows, bakasu, susfs)
+    faults, info, passed = judge_system(rows, bakasu, susfs, khush)
     e.require(not faults, f"emulator {label}, test system: " + "; ".join(faults[:6]))
     rows = boot(kernel, ramdisk, work, lambda r: not judge_stock(r), seconds)
     (work / "emulator-stock.log").write_text("\n".join(rows) + "\n")
@@ -180,6 +180,12 @@ def check(boot_img, busybox, clang, work, label="kernel", bakasu=None, susfs=Non
             "versions": info, "status": "PASS"}
 
 
+def khush_version():
+    found = re.findall(r'^#define KHUSH_VERSION\s+"([^"]+)"', (e.REPO / "common/khush/payload/core/core.h").read_text(), re.M)
+    e.require(len(found) == 1, "KHush payload has no version")
+    return found[0]
+
+
 def static_boot_and_start(static_boot):
     """Extend the engine's static check: start the image it has just made."""
     def wrapped(image, result, work):
@@ -189,7 +195,7 @@ def static_boot_and_start(static_boot):
         e.require(len(clang) >= 1, "emulator: the kernel's clang was not found")
         expected = result["expected_versions"]
         result["emulator"] = check(work / "static/boot.img", work / "ak3/tools/busybox", clang[0], work,
-                                   result["kernel"], expected["resukisu"], expected["susfs"])
+                                   result["kernel"], expected["resukisu"], expected["susfs"], khush_version())
     return wrapped
 
 

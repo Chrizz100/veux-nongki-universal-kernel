@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """KHush-Auto-Tracker.
 
-  check : vergleicht RabehX/KHush main-HEAD mit dem aktuellen KHUSH_REV und
-          schreibt new=yes|no + rev nach GITHUB_OUTPUT.
+  check : vergleicht die neueste veroeffentlichte KHush-Version (Tag vX.Y, -alpha/-beta/-rc.N)
+          mit dem aktuellen KHUSH_REV und schreibt new=yes|no + rev nach GITHUB_OUTPUT.
+          Zwischenstaende auf main (z. B. 0.2-tests.N) werden nicht uebernommen.
   apply : holt die neue KHush-Quelle, befuellt common/khush/payload komplett neu
           (Kconfig default y wie im Erstaufbau, PIN.txt, SHA256SUMS) und bumpt
           KHUSH_REV in veux_khush.py. Committet NICHT - das macht der Workflow
@@ -32,12 +33,35 @@ def current_rev():
     return m.group(1)
 
 
-def upstream_rev():
-    out = subprocess.run(["git", "ls-remote", REPO, "refs/heads/main"],
-                         capture_output=True, text=True, check=True).stdout.split()
-    if not out:
-        sys.exit("KHush main nicht aufloesbar")
-    return out[0]
+RELEASE = re.compile(r"v(\d+(?:\.\d+)+)(?:-(alpha|beta|rc)\.(\d+))?")
+
+
+def newest_release(listing):
+    """(tag, commit) der neuesten Version aus "git ls-remote --tags"."""
+    commits = {}
+    for line in listing.splitlines():
+        sha, ref = line.split()
+        name = ref.replace("refs/tags/", "", 1)
+        # Bei annotierten Tags zeigt nur die ^{}-Zeile auf den Commit; sie folgt auf die Tag-Zeile.
+        commits[name[:-3] if name.endswith("^{}") else name] = sha
+    found = []
+    for name, sha in commits.items():
+        m = RELEASE.fullmatch(name)
+        if m:
+            stage = ("alpha", "beta", "rc", None).index(m[2])
+            numbers = [int(x) for x in m[1].split(".")]
+            while numbers[-1] == 0 and len(numbers) > 1:
+                numbers.pop()
+            found.append((numbers, stage, int(m[3] or 0), name, sha))
+    if not found:
+        sys.exit("KHush: keine veroeffentlichte Version gefunden")
+    return max(found)[3:]
+
+
+def upstream_release():
+    out = subprocess.run(["git", "ls-remote", "--tags", REPO],
+                         capture_output=True, text=True, check=True).stdout
+    return newest_release(out)
 
 
 def _gh_output(**kv):
@@ -49,9 +73,9 @@ def _gh_output(**kv):
 
 
 def do_check():
-    cur, up = current_rev(), upstream_rev()
+    cur, (tag, up) = current_rev(), upstream_release()
     new = up != cur
-    print(f"current={cur}\nupstream={up}\nnew={'yes' if new else 'no'}")
+    print(f"current={cur}\nupstream={up} ({tag})\nnew={'yes' if new else 'no'}")
     _gh_output(new=("yes" if new else "no"), rev=up, cur=cur)
 
 
@@ -86,12 +110,12 @@ def populate(srcdir, rev):
 
 
 def do_apply():
-    cur, up = current_rev(), upstream_rev()
+    cur, (tag, up) = current_rev(), upstream_release()
     if up == cur:
         print("KHush ist aktuell, nichts zu tun.")
         return
     d = tempfile.mkdtemp()
-    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", "main", REPO, d], check=True)
+    subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", tag, REPO, d], check=True)
     got = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"],
                          capture_output=True, text=True, check=True).stdout.strip()
     if got != up:
@@ -102,7 +126,7 @@ def do_apply():
     if t2 == t:
         sys.exit("KHUSH_REV-Zeile nicht ersetzt")
     VK.write_text(t2, encoding="utf-8")
-    print(f"Payload neu befuellt + KHUSH_REV {cur} -> {up}")
+    print(f"Payload neu befuellt + KHUSH_REV {cur} -> {up} ({tag})")
 
 
 if __name__ == "__main__":

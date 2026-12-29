@@ -67,7 +67,7 @@ All six current builds (component versions above), with **KHush** built in — p
 * Build
 * Packaging
 * Static Android Boot v3 validation
-* Emulator start of the finished `boot.img`: a test system (programs, memory, CPU hotplug, filesystems, binder, BakaSU and SUSFS interface) and the stock ramdisk up to Android's second init stage. This proves the kernel core, **not** the phone's hardware (display, modem, storage, touch, camera)
+* Emulator start of the finished `boot.img`: a test system (programs, memory, CPU hotplug, filesystems, binder, BakaSU, SUSFS and KHush interface) and the stock ramdisk up to Android's second init stage. This proves the kernel core, **not** the phone's hardware (display, modem, storage, touch, camera)
 * Ramdisk-preservation validation
 * AVB hash-descriptor recalculation / verification
 <!-- veux:auto checks -->

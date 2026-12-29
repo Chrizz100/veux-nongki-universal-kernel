@@ -9,7 +9,7 @@ import veux_update_engine as e
 
 def system_rows():
     return ["[ 1.0] <6> Linux", *(f"[ 2.0] <5> VEUXTEST PASS {t}" for t in sorted(m.TESTS)),
-            "[ 3.0] <5> VEUXTEST INFO bakasu=35354 uapi=7", "[ 3.1] <5> VEUXTEST INFO susfs=v2.4.0", "[ 9.0] <5> VEUXTEST END"]
+            "[ 3.0] <5> VEUXTEST INFO bakasu=35354 uapi=7", "[ 3.1] <5> VEUXTEST INFO susfs=v2.4.0", "[ 3.2] <5> VEUXTEST INFO khush_ver=0.2-beta.4", "[ 9.0] <5> VEUXTEST END"]
 
 
 class EmulatorTests(unittest.TestCase):
@@ -27,6 +27,8 @@ class EmulatorTests(unittest.TestCase):
                 self.assertTrue(m.judge_system(rows, "35354", "2.4.0")[0])
         self.assertTrue(m.judge_system(good, "35355", "2.4.0")[0])
         self.assertTrue(m.judge_system(good, "35354", "2.3.0")[0])
+        self.assertTrue(m.judge_system(good, "35354", "2.4.0", "0.2-tests.2")[0])
+        self.assertEqual(m.judge_system(good, "35354", "2.4.0", "0.2-beta.4")[0], [])
 
     def test_stock_init_has_to_get_through_all_steps(self):
         rows = [f"[ 1.0] <6> init: {s}" for s in m.STOCK_STEPS]

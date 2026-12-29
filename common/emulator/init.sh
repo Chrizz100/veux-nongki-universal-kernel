@@ -26,6 +26,8 @@ t bakasu_answers /bin/probe bakasu
 say "INFO $($B cat /tmp/o)"
 t susfs_answers /bin/probe susfs
 say "INFO $($B cat /tmp/o)"
+t khush_answers /bin/probe khush
+say "INFO $($B cat /tmp/o)"
 t app_gets_no_root /bin/probe app
 $B sleep 10   # late kernel work (deferred probes, timers) has to stay quiet as well
 say END

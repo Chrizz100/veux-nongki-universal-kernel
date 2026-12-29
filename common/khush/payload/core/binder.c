@@ -49,82 +49,6 @@ struct tx_plan {
     struct tx_plan_edit  edits[KHUSH_MAX_KBUF_PATCHES];
 };
 
-#define KHUSH_BCAST_RING_SLOTS   16U
-#define KHUSH_BCAST_RING_MASK    (KHUSH_BCAST_RING_SLOTS - 1U)
-
-struct khush_bcast_fix {
-    uint32_t uid;
-    uint8_t  len;
-    uint8_t  used;
-    char     orig[KHUSH_MAX_PKG_LEN];
-};
-
-static struct khush_bcast_fix g_bcast_ring[KHUSH_BCAST_RING_SLOTS];
-static uint32_t g_bcast_next;
-static uint32_t g_bcast_active_cnt;
-
-static void bcast_ring_clear(void)
-{
-    unsigned long f = khush_os_lock(&g_tid_lock);
-    khush_bzero(g_bcast_ring, sizeof(g_bcast_ring));
-    g_bcast_next = 0U;
-    __atomic_store_n(&g_bcast_active_cnt, 0U, __ATOMIC_RELEASE);
-    khush_os_unlock(&g_tid_lock, f);
-}
-
-static uint8_t bcast_ring_record(uint32_t uid, const void *orig, uint32_t len, int is_u16)
-{
-    if (len < 4U || len >= KHUSH_MAX_PKG_LEN) return 0U;
-    char ascii[KHUSH_MAX_PKG_LEN];
-    if (is_u16) {
-        const uint16_t *u = (const uint16_t *)orig;
-        for (uint32_t i = 0; i < len; i++) ascii[i] = (char)(u[i] & 0xFFU);
-    } else {
-        khush_memcpy(ascii, orig, len);
-    }
-    ascii[len] = '\0';
-
-    unsigned long f = khush_os_lock(&g_tid_lock);
-    int slot = -1;
-    for (uint32_t i = 0; i < KHUSH_BCAST_RING_SLOTS; i++) {
-        if (g_bcast_ring[i].used && g_bcast_ring[i].uid == uid &&
-            g_bcast_ring[i].len == (uint8_t)len &&
-            khush_memcmp(g_bcast_ring[i].orig, ascii, len) == 0) {
-            slot = (int)i;
-            break;
-        }
-    }
-    if (slot < 0) {
-        slot = (int)(g_bcast_next++ & KHUSH_BCAST_RING_MASK);
-        if (!g_bcast_ring[slot].used) {
-            uint32_t c = __atomic_load_n(&g_bcast_active_cnt, __ATOMIC_RELAXED);
-            __atomic_store_n(&g_bcast_active_cnt, c + 1U, __ATOMIC_RELEASE);
-        }
-        g_bcast_ring[slot].uid = uid;
-        g_bcast_ring[slot].len = (uint8_t)len;
-        g_bcast_ring[slot].used = 1U;
-        khush_memcpy(g_bcast_ring[slot].orig, ascii, len + 1U);
-    }
-    khush_os_unlock(&g_tid_lock, f);
-    return (uint8_t)('a' + slot);
-}
-
-static int bcast_ring_has_uid(uint32_t uid)
-{
-    if (__builtin_expect(__atomic_load_n(&g_bcast_active_cnt, __ATOMIC_ACQUIRE) == 0U, 1))
-        return 0;
-    int hit = 0;
-    unsigned long f = khush_os_lock(&g_tid_lock);
-    for (uint32_t i = 0; i < KHUSH_BCAST_RING_SLOTS; i++) {
-        if (g_bcast_ring[i].used && g_bcast_ring[i].uid == uid) {
-            hit = 1;
-            break;
-        }
-    }
-    khush_os_unlock(&g_tid_lock, f);
-    return hit;
-}
-
 void khush_binder_state_init(void)
 {
     khush_bzero(&g_tid_lock, sizeof(g_tid_lock));
@@ -143,16 +67,12 @@ void khush_binder_state_init(void)
     khush_bzero(&g_slice_lock, sizeof(g_slice_lock));
     khush_bzero(g_slice_sess, sizeof(g_slice_sess));
     g_slice_gen = 0;
-    khush_bzero(g_bcast_ring, sizeof(g_bcast_ring));
-    g_bcast_next = 0U;
-    __atomic_store_n(&g_bcast_active_cnt, 0U, __ATOMIC_RELEASE);
     __atomic_store_n(&g_khush.armed_patch_count, 0, __ATOMIC_RELEASE);
 }
 
 void khush_binder_clear_sessions(void)
 {
     slice_sess_clear_all();
-    bcast_ring_clear();
 }
 
 static int plan_add_raw_patch(struct tx_plan *pl, uint32_t off, const void *data, uint32_t len)
@@ -169,8 +89,7 @@ static int plan_add_raw_patch(struct tx_plan *pl, uint32_t off, const void *data
     return 0;
 }
 
-static int plan_add_dummy_patch_tagged(struct tx_plan *pl, uint32_t off, uint32_t count,
-                                       int is_u16, uint8_t tag)
+static int plan_add_dummy_patch(struct tx_plan *pl, uint32_t off, uint32_t count, int is_u16)
 {
     if (!pl || count == 0U || count >= KHUSH_MAX_PKG_LEN || (off & 3U) != 0U) return -1;
     uint32_t aligned = is_u16 ? khush_align4((count + 1U) * 2U) : khush_align4(count + 1U);
@@ -179,14 +98,9 @@ static int plan_add_dummy_patch_tagged(struct tx_plan *pl, uint32_t off, uint32_
     e->off = off;
     e->count = (uint16_t)count;
     e->type = is_u16 ? KHUSH_PEDIT_DUM16 : KHUSH_PEDIT_DUM8;
-    e->pad = tag;
+    e->pad = 0;
     e->val = 0ULL;
     return 0;
-}
-
-static int plan_add_dummy_patch(struct tx_plan *pl, uint32_t off, uint32_t count, int is_u16)
-{
-    return plan_add_dummy_patch_tagged(pl, off, count, is_u16, 0U);
 }
 
 static uint16_t materialize_plan_edit(const struct tx_plan_edit *ed, uint8_t *dst_data,
@@ -203,14 +117,8 @@ static uint16_t materialize_plan_edit(const struct tx_plan_edit *ed, uint8_t *ds
     uint32_t aligned = is_u16 ? khush_align4((cnt + 1U) * 2U) : khush_align4(cnt + 1U);
     if (aligned > KHUSH_KBUF_PATCH_MAX_LEN) return 0U;
     khush_bzero(dst_data, aligned);
-    if (is_u16) {
-        uint16_t *u = (uint16_t *)dst_data;
-        khush_fill_dummy_utf16(u, cnt);
-        if (ed->pad && cnt >= 4U) u[3] = (uint16_t)ed->pad;
-    } else {
-        khush_fill_dummy_utf8(dst_data, cnt);
-        if (ed->pad && cnt >= 4U) dst_data[3] = ed->pad;
-    }
+    if (is_u16) khush_fill_dummy_utf16((uint16_t *)dst_data, cnt);
+    else        khush_fill_dummy_utf8(dst_data, cnt);
     return (uint16_t)aligned;
 }
 
@@ -327,19 +235,7 @@ static int broadcast_matches_known_u8(uint32_t wflags, uint64_t self_key,
 }
 
 __attribute__((__noinline__))
-static void plan_emit_bcast_patch(uint32_t uid, struct tx_plan *pl, uint32_t data_off,
-                                  const void *orig, uint32_t count, int is_u16)
-{
-    uint8_t tag = bcast_ring_record(uid, orig, count, is_u16);
-    if (plan_add_dummy_patch_tagged(pl, data_off, count, is_u16, tag) == 0) {
-        plan_record_exc_str(pl, orig, count, is_u16);
-        if (pl->reply_mode == KHUSH_RMODE_NONE) pl->reply_mode = KHUSH_RMODE_EXC_RESTORE;
-        __sync_fetch_and_add(&g_khush.stats.intent_rewritten, 1);
-    }
-}
-
-__attribute__((__noinline__))
-static void plan_patch_broadcast(uint32_t uid, struct tx_plan *pl, uint32_t wflags, uint64_t self_key,
+static void plan_patch_broadcast(struct tx_plan *pl, uint32_t wflags, uint64_t self_key,
                                  uint64_t data_base, uint32_t dsize, uint32_t start_off)
 {
     uint32_t total = (dsize > 1024U) ? 1024U : dsize;
@@ -363,7 +259,8 @@ static void plan_patch_broadcast(uint32_t uid, struct tx_plan *pl, uint32_t wfla
             uint32_t u8_end = off + 4U + khush_align4(len + 1U);
             if (u8_end <= chunk && win[off + 4U + len] == 0 &&
                 broadcast_matches_known_u8(wflags, self_key, win + off + 4U, len)) {
-                plan_emit_bcast_patch(uid, pl, abs_off + 4U, win + off + 4U, len, 0);
+                plan_emit_str_patch(pl, abs_off + 4U, win + off + 4U, len, 0,
+                                    &g_khush.stats.intent_rewritten);
                 min_off = pos + u8_end;
                 off = u8_end - 4U;
                 continue;
@@ -372,7 +269,8 @@ static void plan_patch_broadcast(uint32_t uid, struct tx_plan *pl, uint32_t wfla
             uint32_t u16_end = off + 4U + khush_align4((len + 1U) * 2U);
             if (u16_end <= chunk && khush_read_u16(win, off + 4U + len * 2U) == 0 &&
                 khush_is_authority_hidden_for_u16(wflags, self_key, (const uint16_t *)(win + off + 4U), len)) {
-                plan_emit_bcast_patch(uid, pl, abs_off + 4U, win + off + 4U, len, 1);
+                plan_emit_str_patch(pl, abs_off + 4U, win + off + 4U, len, 1,
+                                    &g_khush.stats.intent_rewritten);
                 min_off = pos + u16_end;
                 off = u16_end - 4U;
             }
@@ -381,47 +279,6 @@ static void plan_patch_broadcast(uint32_t uid, struct tx_plan *pl, uint32_t wfla
         if (pos + chunk >= total) break;
         pos += 128U;
     }
-}
-
-/* IPackageInstaller.createSession(SessionParams params, ...):
- * SessionParams.writeToParcel writes present(4) + mode(4) + installFlags(4) + installLocation(4) +
- * installReason(4) [+ installScenario(4) on API 31+] + sizeBytes(8) + String16(appPackageName) +
- * Parcelable(appIcon) + String16(appLabel) + Parcelable(originatingUri) + int(originatingUid). */
-__attribute__((__noinline__))
-static void plan_patch_inst_session(struct tx_plan *pl, uint32_t caller_uid, uint32_t wflags,
-                                    uint64_t self_key, const uint8_t *pbuf, uint32_t scan_len,
-                                    uint32_t arg0_off)
-{
-    if (arg0_off + 36U > scan_len || khush_read_u32(pbuf, arg0_off) == 0U) return;
-
-    struct khush_str_ref ref;
-    uint32_t sdk = __atomic_load_n(&g_khush.sdk_int, __ATOMIC_RELAXED);
-    int rc = khush_parcel_read_str16(pbuf, scan_len, arg0_off + 32U, &ref);
-    if (rc < 0 || (rc == 1 && sdk > 0U && sdk < 31U)) {
-        rc = khush_parcel_read_str16(pbuf, scan_len, arg0_off + 28U, &ref);
-    }
-    if (rc < 0) return;
-
-    if (rc == 0) {
-        plan_patch_utf16_raw(pl, wflags, self_key, ref.data_offset,
-                             (const uint16_t *)(pbuf + ref.data_offset),
-                             ref.count, 0, &g_khush.stats.pkg_rewritten);
-    }
-
-    uint32_t cur = ref.next_offset;
-    if (cur + 4U > scan_len) return;
-    uint32_t icon_tag = khush_read_u32(pbuf, cur);
-    if (icon_tag != 0U && icon_tag != 0xFFFFFFFFU) return;
-    cur += 4U;
-
-    struct khush_str_ref lbl;
-    if (khush_parcel_read_str16(pbuf, scan_len, cur, &lbl) < 0) return;
-    cur = lbl.next_offset;
-    if (cur + 8U > scan_len) return;
-    uint32_t uri_tag = khush_read_u32(pbuf, cur);
-    if (uri_tag != 0U && uri_tag != 0xFFFFFFFFU) return;
-    cur += 4U;
-    plan_patch_uid(pl, caller_uid, wflags, pbuf, cur, scan_len);
 }
 
 __attribute__((__noinline__))
@@ -610,172 +467,6 @@ static int plan_slice_retriever_tx(uint32_t uid, const struct khush_binder_tx_da
     return 1;
 }
 
-#define KHUSH_BINDER_SHELL_CMD_TX 0x5F434D44U /* ('_'<<24)|('C'<<16)|('M'<<8)|'D' */
-#define KHUSH_BINDER_TYPE_FD      0x66642A85U /* BINDER_TYPE_FD */
-
-static int shell_str16_eq(const uint16_t *s, uint32_t len, const char *lit, uint32_t lit_len, int ci)
-{
-    if (len != lit_len) return 0;
-    for (uint32_t i = 0; i < lit_len; i++) {
-        uint16_t c = s[i];
-        if (ci && c >= (uint16_t)'A' && c <= (uint16_t)'Z') c = (uint16_t)(c + ('a' - 'A'));
-        if (c != (uint16_t)(unsigned char)lit[i]) return 0;
-    }
-    return 1;
-}
-
-static int shell_opt_takes_val(const uint16_t *s, uint32_t len)
-{
-    return shell_str16_eq(s, len, "--user", 6U, 0) ||
-           shell_str16_eq(s, len, "--uid", 5U, 0);
-}
-
-/* PackageManagerService.onShellCommand() does not restrict callingUid to ROOT/SHELL, so an
- * untrusted app with QUERY_ALL_PACKAGES can run `pm list packages` / `pm path` (or send raw
- * SHELL_COMMAND_TRANSACTION = 0x5F434D44) and enumerate packages in-process inside system_server.
- * Wire layout: 3 x flat_binder_object (in/out/err) + String16[] args + ShellCallback + ResultReceiver. */
-__attribute__((__noinline__))
-static void plan_shell_command_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
-                                  uint32_t wflags, uint64_t self_key, struct tx_plan *pl)
-{
-    if (!tr->data_buffer || tr->data_size < 52ULL || tr->data_size > 65536ULL) return;
-    uint32_t dsize = (uint32_t)tr->data_size;
-
-    uint8_t fds[72];
-    uint32_t fds_len = (dsize < sizeof(fds)) ? dsize : (uint32_t)sizeof(fds);
-    if (khush_os_copy_from_user(fds, (const void *)(uintptr_t)tr->data_buffer, fds_len) != 0)
-        return;
-
-    uint32_t args_off = 0U;
-    if (dsize >= 76U && fds_len >= 72U &&
-        khush_read_u32(fds, 0U) == KHUSH_BINDER_TYPE_FD &&
-        khush_read_u32(fds, 24U) == KHUSH_BINDER_TYPE_FD &&
-        khush_read_u32(fds, 48U) == KHUSH_BINDER_TYPE_FD) {
-        args_off = 72U;
-    } else if (dsize >= 52U && fds_len >= 48U &&
-               khush_read_u32(fds, 0U) == KHUSH_BINDER_TYPE_FD &&
-               khush_read_u32(fds, 16U) == KHUSH_BINDER_TYPE_FD &&
-               khush_read_u32(fds, 32U) == KHUSH_BINDER_TYPE_FD) {
-        args_off = 48U;
-    } else if (tr->data_offsets && tr->offsets_size >= 24ULL) {
-        uint64_t off2 = 0ULL;
-        uint32_t t2 = 0U;
-        if (khush_os_copy_from_user(&off2, (const void *)(uintptr_t)(tr->data_offsets + 16ULL), 8U) == 0 &&
-            off2 + 28ULL <= dsize &&
-            khush_u_read_u32(tr->data_buffer, dsize, (uint32_t)off2, &t2) == 0 &&
-            t2 == KHUSH_BINDER_TYPE_FD) {
-            args_off = (uint32_t)off2 + 24U;
-        }
-    }
-    if (args_off == 0U && tr->data_offsets && tr->offsets_size >= 12ULL) {
-        uint32_t off2 = 0U;
-        uint32_t t2 = 0U;
-        if (khush_os_copy_from_user(&off2, (const void *)(uintptr_t)(tr->data_offsets + 8ULL), 4U) == 0 &&
-            off2 + 20U <= dsize &&
-            khush_u_read_u32(tr->data_buffer, dsize, off2, &t2) == 0 &&
-            t2 == KHUSH_BINDER_TYPE_FD) {
-            args_off = off2 + 16U;
-        }
-    }
-    if (args_off == 0U || args_off + 8U > dsize) return;
-
-    uint32_t raw_argc = 0U;
-    if (khush_u_read_u32(tr->data_buffer, dsize, args_off, &raw_argc) != 0) return;
-    int32_t argc = (int32_t)raw_argc;
-    if (argc <= 0 || argc > 32) return;
-
-    __sync_fetch_and_add(&g_khush.stats.tx_seen, 1);
-
-    uint16_t sbuf[KHUSH_MAX_PKG_LEN];
-    struct khush_str_ref ref;
-    uint32_t cur = args_off + 4U;
-    if (khush_u_skip_str16(tr->data_buffer, dsize, cur, &ref, sbuf, KHUSH_MAX_PKG_LEN) != 0)
-        return;
-    cur = ref.next_offset;
-
-    /* 1=list, 2=block-bulk, 3=single-pkg-lookup, 4=pkg-or-block-all */
-    int mode = 0;
-    if (shell_str16_eq(sbuf, ref.count, "list", 4U, 0)) {
-        mode = 1;
-    } else if (shell_str16_eq(sbuf, ref.count, "-l", 2U, 1) ||
-               shell_str16_eq(sbuf, ref.count, "-lf", 3U, 1) ||
-               shell_str16_eq(sbuf, ref.count, "resolve-activity", 16U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "query-activities", 16U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "query-services", 14U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "query-receivers", 15U, 0)) {
-        mode = 2;
-    } else if (shell_str16_eq(sbuf, ref.count, "path", 4U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "-p", 2U, 1) ||
-               shell_str16_eq(sbuf, ref.count, "get-harmful-app-warning", 23U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "get-app-metadata", 16U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "get-archived-package-metadata", 29U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "get-package-storage-stats", 25U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "get-moduleinfo", 14U, 0)) {
-        mode = 3;
-    } else if (shell_str16_eq(sbuf, ref.count, "dump", 4U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "dump-package", 12U, 0) ||
-               shell_str16_eq(sbuf, ref.count, "get-app-links", 13U, 0)) {
-        mode = 4;
-    } else {
-        KHUSH_TRACE(KHUSH_TEV_BINDER, KHUSH_TACT_SKIP, uid, 0xFFU, tr->code, NULL, 0U);
-        return;
-    }
-
-    if (mode == 2) {
-        pl->dead_target = 1;
-        khush_arm_log_suppress(uid);
-        __sync_fetch_and_add(&g_khush.stats.intent_rewritten, 1);
-        return;
-    }
-
-    int start_i = 1;
-    if (mode == 1) {
-        if (argc < 2) return;
-        if (khush_u_skip_str16(tr->data_buffer, dsize, cur, &ref, sbuf, KHUSH_MAX_PKG_LEN) != 0)
-            return;
-        cur = ref.next_offset;
-        int is_pkg_list =
-            shell_str16_eq(sbuf, ref.count, "packages", 8U, 0) ||
-            shell_str16_eq(sbuf, ref.count, "package", 7U, 0) ||
-            shell_str16_eq(sbuf, ref.count, "instrumentation", 15U, 0) ||
-            shell_str16_eq(sbuf, ref.count, "sdks", 4U, 0) ||
-            shell_str16_eq(sbuf, ref.count, "initial-non-stopped-system-packages", 35U, 0);
-        if (!is_pkg_list) return;
-        start_i = 2;
-    }
-
-    int skip_next = 0;
-    int has_pos = 0;
-    int patched = 0;
-    for (int i = start_i; i < argc && cur < dsize; i++) {
-        int rc = khush_u_skip_str16(tr->data_buffer, dsize, cur, &ref, sbuf, KHUSH_MAX_PKG_LEN);
-        if (rc < 0) break;
-        cur = ref.next_offset;
-        if (rc != 0 || ref.count == 0U) continue;
-        if (skip_next) {
-            skip_next = 0;
-            continue;
-        }
-        if (sbuf[0] == (uint16_t)'-') {
-            if (shell_opt_takes_val(sbuf, ref.count)) skip_next = 1;
-            continue;
-        }
-        has_pos = 1;
-        if (ref.count < KHUSH_MAX_PKG_LEN &&
-            khush_is_pkg_hidden_for_u16(wflags, self_key, sbuf, ref.count)) {
-            plan_emit_str_patch(pl, ref.data_offset, sbuf, ref.count, 1,
-                                &g_khush.stats.pkg_rewritten);
-            patched = 1;
-        }
-    }
-
-    if ((mode == 1 && !patched) || (mode == 4 && !has_pos)) {
-        pl->dead_target = 1;
-        khush_arm_log_suppress(uid);
-        __sync_fetch_and_add(&g_khush.stats.pkg_rewritten, 1);
-    }
-}
-
 __attribute__((__noinline__))
 static void plan_single_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
                            uint32_t wflags, uint64_t self_key, struct tx_plan *pl)
@@ -786,11 +477,6 @@ static void plan_single_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
     if (tr->code == 1U && tr->data_size == 4ULL && tr->data_buffer &&
         plan_slice_retriever_tx(uid, tr, pl))
         return;
-
-    if (tr->code == KHUSH_BINDER_SHELL_CMD_TX && tr->data_buffer) {
-        plan_shell_command_tx(uid, tr, wflags, self_key, pl);
-        return;
-    }
 
     if (!tr->data_buffer || tr->data_size < 20ULL) return;
     uint32_t dsize = (tr->data_size > 65536ULL) ? 65536U : (uint32_t)tr->data_size;
@@ -840,14 +526,11 @@ static void plan_single_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
             rc = plan_patch_user_str16(pl, wflags, self_key, tr->data_buffer, dsize, a0.next_offset, NULL);
         }
         if (rc == 1) {
-            pl->reply_mode = KHUSH_RMODE_SLICE_LAUNCHER;
+            pl->reply_mode = KHUSH_RMODE_GENERIC;
+            pl->bulk_budget = 64U;
         }
         return;
     }
-
-    case KHUSH_TX_KIND_INST_SESSION:
-        plan_patch_inst_session(pl, uid, wflags, self_key, pbuf, scan_len, arg0_off);
-        return;
 
     case KHUSH_TX_KIND_VERPKG_STR8: {
         if (arg0_off + 4U > scan_len || khush_read_u32(pbuf, arg0_off) == 0U) return;
@@ -906,7 +589,7 @@ static void plan_single_tx(uint32_t uid, const struct khush_binder_tx_data *tr,
         return;
 
     case KHUSH_TX_KIND_AM_BROADCAST:
-        plan_patch_broadcast(uid, pl, wflags, self_key, tr->data_buffer, dsize, arg0_off);
+        plan_patch_broadcast(pl, wflags, self_key, tr->data_buffer, dsize, arg0_off);
         return;
 
     case KHUSH_TX_KIND_UID_ARG0:
@@ -1337,14 +1020,13 @@ static int handle_slice_init_reply(uint32_t uid, uint32_t wflags, uint64_t self_
     struct khush_str_ref creator;
     if (khush_parcel_read_str16(hdr, hlen, 12U, &creator) != 0) return -1;
 
-    static const struct { const char *cls; uint32_t len; int kind; } slice_types[4] = {
-        { "android.content.pm.ApplicationInfo",              34U, KHUSH_SLICE_APPINFO },
-        { "android.content.pm.PackageInfo",                  30U, KHUSH_SLICE_PKGINFO },
-        { "android.content.pm.ResolveInfo",                  30U, KHUSH_SLICE_RESOLVEINFO },
-        { "android.content.pm.LauncherActivityInfoInternal", 47U, KHUSH_SLICE_LAUNCHER_ACT },
+    static const struct { const char *cls; uint32_t len; int kind; } slice_types[3] = {
+        { "android.content.pm.ApplicationInfo", 34U, KHUSH_SLICE_APPINFO },
+        { "android.content.pm.PackageInfo",     30U, KHUSH_SLICE_PKGINFO },
+        { "android.content.pm.ResolveInfo",     30U, KHUSH_SLICE_RESOLVEINFO },
     };
     int slice_kind = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
         if (khush_str16_equals_ascii(hdr, &creator, slice_types[i].cls, slice_types[i].len)) {
             slice_kind = slice_types[i].kind;
             break;
@@ -1435,8 +1117,7 @@ static int handle_slice_init_reply(uint32_t uid, uint32_t wflags, uint64_t self_
             } else {
                 expected_hidden = bk->apps_hidden ? bk->apps_hidden : bk->installed_hidden_count;
             }
-        } else if (rmode == KHUSH_RMODE_SLICE_LAUNCHER &&
-                   (slice_kind == KHUSH_SLICE_RESOLVEINFO || slice_kind == KHUSH_SLICE_LAUNCHER_ACT)) {
+        } else if (rmode == KHUSH_RMODE_SLICE_LAUNCHER && slice_kind == KHUSH_SLICE_RESOLVEINFO) {
             if (is_iso) {
                 expected_hidden = bk->iso_launcher_hidden;
                 if (expected_hidden > 0U && self_key != 0ULL &&
@@ -1679,108 +1360,8 @@ static void dispatch_single_br_reply(uint32_t uid, uint32_t wflags, uint64_t sel
 }
 
 __attribute__((__noinline__))
-static uint32_t bcast_try_restore_token(uint32_t uid, uint64_t data_uaddr, const uint8_t *win,
-                                        uint32_t pos, uint32_t i, uint32_t chunk, int is_u16)
-{
-    uint32_t tag_off = is_u16 ? (i + 6U) : (i + 3U);
-    if (tag_off + (is_u16 ? 2U : 1U) > chunk) return 0U;
-    uint16_t tag = is_u16 ? khush_read_u16(win, tag_off) : (uint16_t)win[tag_off];
-    if (tag < (uint16_t)'a' || tag >= (uint16_t)('a' + KHUSH_BCAST_RING_SLOTS)) return 0U;
-    uint32_t slot = (uint32_t)(tag - (uint16_t)'a');
-
-    char orig[KHUSH_MAX_PKG_LEN];
-    uint32_t len = 0U;
-    unsigned long f = khush_os_lock(&g_tid_lock);
-    if (g_bcast_ring[slot].used && g_bcast_ring[slot].uid == uid &&
-        g_bcast_ring[slot].len >= 4U && g_bcast_ring[slot].len < KHUSH_MAX_PKG_LEN) {
-        len = g_bcast_ring[slot].len;
-        khush_memcpy(orig, g_bcast_ring[slot].orig, len);
-    }
-    khush_os_unlock(&g_tid_lock, f);
-    if (len == 0U) return 0U;
-
-    uint32_t step = is_u16 ? 2U : 1U;
-    if (i + (len + 1U) * step > chunk) return 0U;
-    for (uint32_t k = 4U; k < len; k++) {
-        uint16_t c = is_u16 ? khush_read_u16(win, i + k * 2U) : (uint16_t)win[i + k];
-        if (c != (uint16_t)khush_dummy_char(k)) return 0U;
-    }
-    uint16_t term = is_u16 ? khush_read_u16(win, i + len * 2U) : (uint16_t)win[i + len];
-    if (term != 0U) return 0U;
-
-    if (is_u16) {
-        uint16_t u16[KHUSH_MAX_PKG_LEN];
-        khush_ascii_to_u16(u16, orig, len);
-        if (khush_ro_write_bytes(data_uaddr + pos + i, u16, len * 2U) == 0) {
-            __sync_fetch_and_add(&g_khush.stats.exc_restored, 1);
-            return len * 2U;
-        }
-    } else {
-        if (khush_ro_write_bytes(data_uaddr + pos + i, orig, len) == 0) {
-            __sync_fetch_and_add(&g_khush.stats.exc_restored, 1);
-            return len;
-        }
-    }
-    return 0U;
-}
-
-__attribute__((__noinline__))
-static void restore_bcast_callback_tx(uint32_t uid, const struct khush_binder_tx_data *tr)
-{
-    if (!tr->data_buffer || tr->data_size < 40ULL || tr->data_size > 65536ULL) return;
-    uint32_t dsize = (uint32_t)tr->data_size;
-    uint8_t win[256];
-    uint32_t hlen = (dsize < 128U) ? dsize : 128U;
-    if (khush_os_copy_from_user(win, (const void *)(uintptr_t)tr->data_buffer, hlen) != 0)
-        return;
-
-    struct khush_str_ref desc;
-    uint32_t arg0_off = 0U;
-    static const uint32_t toffs[2] = { 12U, 8U };
-    for (int t = 0; t < 2 && arg0_off == 0U; t++) {
-        if (khush_parcel_read_str16(win, hlen, toffs[t], &desc) == 0 &&
-            (khush_str16_equals_ascii(win, &desc, "android.app.IApplicationThread", 30U) ||
-             khush_str16_equals_ascii(win, &desc, "android.content.IIntentReceiver", 31U))) {
-            arg0_off = desc.next_offset;
-        }
-    }
-    if (arg0_off == 0U || arg0_off + 8U > dsize) return;
-
-    uint32_t total = (dsize > 1024U) ? 1024U : dsize;
-    uint32_t pos = arg0_off;
-    while (pos + 8U <= total) {
-        uint32_t chunk = total - pos;
-        if (chunk > sizeof(win)) chunk = sizeof(win);
-        if (khush_os_copy_from_user(win, (const void *)(uintptr_t)(tr->data_buffer + pos), chunk) != 0)
-            break;
-
-        for (uint32_t i = 0; i + 4U <= chunk; i++) {
-            if (win[i] != (uint8_t)'z') continue;
-            if (win[i + 1U] == (uint8_t)'.' && win[i + 2U] == (uint8_t)'k') {
-                uint32_t adv = bcast_try_restore_token(uid, tr->data_buffer, win, pos, i, chunk, 0);
-                if (adv > 0U) {
-                    i += adv - 1U;
-                    continue;
-                }
-            }
-            if (i + 8U <= chunk && win[i + 1U] == 0U &&
-                win[i + 2U] == (uint8_t)'.' && win[i + 3U] == 0U &&
-                win[i + 4U] == (uint8_t)'k' && win[i + 5U] == 0U) {
-                uint32_t adv = bcast_try_restore_token(uid, tr->data_buffer, win, pos, i, chunk, 1);
-                if (adv > 0U) i += adv - 1U;
-            }
-        }
-        if (pos + chunk >= total) break;
-        pos += 64U;
-    }
-}
-
-__attribute__((__noinline__))
 static void inspect_br_replies(uint32_t uid, const struct khush_ioctl_ctx *ctx)
 {
-    int check_bcast_cb = bcast_ring_has_uid(uid);
-    if (!tid_has_pending_reply(ctx->tid) && !check_bcast_cb) return;
-
     struct khush_binder_write_read bwr;
     if (read_bwr_common(ctx->bwr_uaddr, (int)ctx->is_compat, &bwr) != 0) return;
     if (!bwr.read_buffer || bwr.read_consumed <= ctx->orig_read_consumed) return;
@@ -1819,28 +1400,13 @@ static void inspect_br_replies(uint32_t uid, const struct khush_ioctl_ctx *ctx)
         if (payload_sz > total - pos) break;
 
         struct khush_binder_tx_data tr;
-        int is_reply = (!ctx->is_compat && br_cmd == KHUSH_BR_REPLY &&
-                        payload_sz == sizeof(struct khush_binder_tx_data)) ||
-                       (ctx->is_compat && br_cmd == KHUSH_BR_REPLY32 &&
-                        payload_sz == sizeof(struct khush_binder_tx_data32));
-        int is_tx_cb = check_bcast_cb &&
-                       ((!ctx->is_compat &&
-                         ((br_cmd == KHUSH_BR_TRANSACTION &&
-                           payload_sz == sizeof(struct khush_binder_tx_data)) ||
-                          (br_cmd == KHUSH_BR_TRANSACTION_SEC_CTX &&
-                           payload_sz == sizeof(struct khush_binder_tx_data) + 8U))) ||
-                        (ctx->is_compat &&
-                         ((br_cmd == KHUSH_BR_TRANSACTION32 &&
-                           payload_sz == sizeof(struct khush_binder_tx_data32)) ||
-                          (br_cmd == KHUSH_BR_TRANSACTION_SEC_CTX32 &&
-                           payload_sz == sizeof(struct khush_binder_tx_data32) + 4U))));
-        if (is_reply || is_tx_cb) {
-            uint32_t need_sz = ctx->is_compat ? (uint32_t)sizeof(struct khush_binder_tx_data32)
-                                              : (uint32_t)sizeof(struct khush_binder_tx_data);
-            if (pos + need_sz > buf_base + buf_len) {
+        int is_reply = 0;
+        if ((!ctx->is_compat && br_cmd == KHUSH_BR_REPLY && payload_sz == sizeof(struct khush_binder_tx_data)) ||
+            (ctx->is_compat && br_cmd == KHUSH_BR_REPLY32 && payload_sz == sizeof(struct khush_binder_tx_data32))) {
+            if (pos + payload_sz > buf_base + buf_len) {
                 uint32_t chunk = total - pos;
                 if (chunk > KHUSH_READ_BUF_CHUNK) chunk = KHUSH_READ_BUF_CHUNK;
-                if (chunk < need_sz ||
+                if (chunk < payload_sz ||
                     khush_os_copy_from_user(rbuf, (const void *)(uintptr_t)(urbase + pos), chunk) != 0)
                     break;
                 buf_base = pos;
@@ -1863,11 +1429,11 @@ static void inspect_br_replies(uint32_t uid, const struct khush_ioctl_ctx *ctx)
                 tr.data_buffer  = t32.data_buffer;
                 tr.data_offsets = t32.data_offsets;
             }
-            if (is_reply && tr.data_buffer && tr.data_size >= 4ULL) {
-                dispatch_single_br_reply(uid, wflags, self_key, ctx->tid, (int)ctx->is_compat, &tr);
-            } else if (is_tx_cb && tr.data_buffer && tr.data_size >= 40ULL) {
-                restore_bcast_callback_tx(uid, &tr);
-            }
+            is_reply = 1;
+        }
+
+        if (is_reply && tr.data_buffer && tr.data_size >= 4ULL) {
+            dispatch_single_br_reply(uid, wflags, self_key, ctx->tid, (int)ctx->is_compat, &tr);
         }
         pos += payload_sz;
     }
@@ -2131,8 +1697,7 @@ int khush_binder_on_ioctl_enter_ex(uint32_t uid, uint32_t tid, const void *bwr_u
         rust_mut = rust_binder_process_writes(uid, tid, wflags, self_key, &bwr, is_compat);
 
     int need_read = (bwr.read_buffer != 0ULL && bwr.read_size > bwr.read_consumed) &&
-                    ((!is_rust && bwr.write_size > bwr.write_consumed) ||
-                     tid_has_pending_reply(tid) || bcast_ring_has_uid(uid));
+                    ((!is_rust && bwr.write_size > bwr.write_consumed) || tid_has_pending_reply(tid));
     if (!rust_mut && !need_read) return 0;
 
     ctx->bwr_uaddr = bwr_uaddr;

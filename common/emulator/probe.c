@@ -7,7 +7,7 @@ static long sc(long n, long a, long b, long c, long d, long e, long f)
 	asm volatile("svc 0" : "+r"(x0) : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5) : "memory", "cc");
 	return x0;
 }
-enum { IOCTL = 29, WRITE = 64, EXIT = 93, REBOOT = 142, SETUID = 146, GETUID = 174, CLONE = 220, MMAP = 222, MUNMAP = 215, WAIT4 = 260 };
+enum { IOCTL = 29, WRITE = 64, EXIT = 93, REBOOT = 142, SETUID = 146, GETUID = 174, CLONE = 220, MMAP = 222, MUNMAP = 215, PRCTL = 167, WAIT4 = 260 };
 static void put(const char *s) { long n = 0; while (s[n]) n++; sc(WRITE, 1, (long)s, n, 0, 0, 0); }
 static void num(u32 v) { char b[12]; int i = 11; b[11] = 0; do b[--i] = '0' + v % 10; while (v /= 10); put(b + i); }
 static int same(const char *a, const char *b) { while (*a && *a == *b) a++, b++; return *a == *b; }
@@ -43,6 +43,14 @@ static int susfs(void)
 	put("susfs="); put(v.version); put("\n");
 	return 0;
 }
+static int khush(void)
+{
+	static char reply[512];
+	if (sc(PRCTL, 0x4B485331, (long)"status", (long)reply, sizeof(reply), 0, 0) < 0) return 1;
+	for (int i = 0; reply[i]; i++) if (reply[i] == ' ') { reply[i] = 0; break; }	// "ver=0.2-beta.4 backend=..."
+	put("khush_"); put(reply); put("\n");
+	return reply[0] != 'v';
+}
 static int app(void)	// an app without permission asks for root
 {
 	if (sc(SETUID, 10123, 0, 0, 0, 0, 0)) return 1;
@@ -53,7 +61,7 @@ static int app(void)	// an app without permission asks for root
 __attribute__((used)) void run(long *sp)
 {
 	const char *a = sp[0] > 1 ? (const char *)sp[2] : "";
-	int r = same(a, "basic") ? basic() : same(a, "bakasu") ? bakasu() : same(a, "susfs") ? susfs() : same(a, "app") ? app() : 99;
+	int r = same(a, "basic") ? basic() : same(a, "bakasu") ? bakasu() : same(a, "susfs") ? susfs() : same(a, "khush") ? khush() : same(a, "app") ? app() : 99;
 	if (r) { put("code "); num(r); put("\n"); }
 	sc(EXIT, r, 0, 0, 0, 0, 0);
 }
