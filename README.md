@@ -27,7 +27,7 @@ The currently validated target platform is:
 * **UAPI:** **7**
 * **SUSFS:** **2.4.0**
 * **NoMount:** **24**
-* **KHush:** 0.2-beta.3 / `47505c6b` (built into every kernel)
+* **KHush:** `47505c6b` (built into every kernel)
 * **fgetpriority:** `a019fca` (built in only in the `fgetPriority` variant; every kernel is also built without it as `Nofgetpriority`)
 <!-- /veux:auto -->
 * **Module-load-filter:** excluded
@@ -49,14 +49,14 @@ Kernel version alone is therefore not a compatibility guarantee.
 ## Available builds
 
 <!-- veux:auto table -->
-|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Validation|
-|-|-|-:|-:|-:|-|-|-|-|
-|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
-|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|0.2-beta.3 / `47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|**STATIC BOOT PASS**|
+|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|
+|-|-|-:|-:|-:|-|-|-|-|-|
+|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
+|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|A13 stock vendor|–|**STATIC BOOT PASS**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -74,6 +74,7 @@ All six current builds (component versions above), with **KHush** built in — p
 * SUSFS 2.4.0 integration checks
 * KHush source and build checks
 * fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)
+* Configuration check against the stock Android 13 ROM and the Android 16 custom ROM kernel (OPEN: known gap, see `common/compat/exceptions.json`; no boot test)
 <!-- /veux:auto -->
 
 All six are therefore **STATIC BOOT PASS**. **Real-device validation is still pending for every current build.**

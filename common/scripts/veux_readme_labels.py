@@ -87,13 +87,19 @@ def platform(current):
     return lines
 
 
+def config_text(row):
+    """Stock / custom ROM config gate of this build (veux_compat_gate.py); not a boot test."""
+    bases = (row.get("compat_gate") or {}).get("bases")
+    return ", ".join(f"{base.capitalize()} {state}" for base, state in sorted(bases.items(), reverse=True)) if bases else "–"
+
+
 def table(current, validated):
     c = components(current)
-    rows = ["|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Validation|", "|-|-|-:|-:|-:|-|-|-|-|"]
+    rows = ["|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|", "|-|-|-:|-:|-:|-|-|-|-|-|"]
     kh, variants = khush_text(current), variants_text()
     for kernel in sorted(current["lineages"], key=lambda k: [int(p) for p in k.split(".")]):
         rows.append(f"|**{kernel}**|{resukisu_text(c)}|{c['resukisu']['uapi']}|{c['susfs']['version']}|"
-                    f"{c['nomount']['version']}|{kh}|{variants}|A13 stock vendor|**{label(kernel, current, validated)}**|")
+                    f"{c['nomount']['version']}|{kh}|{variants}|A13 stock vendor|{config_text(current['lineages'][kernel])}|**{label(kernel, current, validated)}**|")
     return "\n".join(rows) + "\n"
 
 
@@ -103,7 +109,9 @@ def checks(current):
             f"* UAPI {c['resukisu']['uapi']} checks\n"
             f"* SUSFS {c['susfs']['version']} integration checks\n"
             f"* KHush source and build checks\n"
-            f"* fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)\n")
+            f"* fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)\n"
+            f"* Configuration check against the stock Android 13 ROM and the Android 16 custom ROM kernel "
+            f"(OPEN: known gap, see `common/compat/exceptions.json`; no boot test)\n")
 
 
 def render(readme, current, validated):

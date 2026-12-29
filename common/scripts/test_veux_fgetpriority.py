@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import veux_auto_follow as a  # noqa: E402
+import veux_compat_gate as gate  # noqa: E402
 import veux_fgetpriority as fgp  # noqa: E402
 import veux_release as release  # noqa: E402
 import veux_update_engine as e  # noqa: E402
@@ -159,7 +160,8 @@ class WiringTests(unittest.TestCase):
         device = types.SimpleNamespace(compat=types.SimpleNamespace(compile_kernel=fake_compile))
         saved = release.identity, e.config, release.replay_current
         try:
-            with mock.patch.object(fgp, "apply", return_value={"p": 1}) as apply, \
+            with mock.patch.object(gate, "compile_checked", side_effect=lambda f: f) as checked, \
+                    mock.patch.object(fgp, "apply", return_value={"p": 1}) as apply, \
                     mock.patch.object(fgp, "verify_source") as verify_source, \
                     mock.patch.object(fgp, "verify_build", return_value={"config": "y"}) as verify_build:
                 a.install_variant(device, "fgp")
@@ -167,6 +169,7 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual(e.config()["lineages"]["5.4.292"]["warning_limit"], limit + fgp.WARNING_ALLOWANCE)
                 image, result = device.compat.compile_kernel("5.4.292", {"source": "/s"}, {}, "/w", 2)
             self.assertEqual(calls, ["5.4.292"])
+            checked.assert_called_once_with(fake_compile)
             apply.assert_called_once_with(Path("/s"), "5.4.292", "/w", "fgp")
             verify_source.assert_called_once()
             self.assertEqual(verify_build.call_args.args[-1], limit)   # exact limit outside fgetpriority
@@ -184,13 +187,18 @@ class WiringTests(unittest.TestCase):
             (bundle / "targets.json").write_text(json.dumps({"lineages": ["5.4.274"]}))
             (artifacts / "5.4.274").mkdir(parents=True)
             good = {"variant": "nofgp", "fgetpriority": {"source": fgp.expected("5.4.274", "nofgp"),
-                                                         "build": {"config": "absent"}}}
+                                                         "build": {"config": "absent"}},
+                    "compat_gate": {"kernel": "5.4.274", "gates": dict.fromkeys(gate.GATES, {}),
+                                    "bases": {"stock": "PASS", "custom": "PASS"}}}
             device = types.SimpleNamespace(verify_results=lambda args: None)
             a.install_promotion_check(device)
             args = types.SimpleNamespace(bundle=bundle, artifacts=artifacts)
             (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(good))
             device.verify_results(args)
             (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, variant="fgp")))
+            with self.assertRaises(e.Blocked):
+                device.verify_results(args)
+            (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, compat_gate=None)))
             with self.assertRaises(e.Blocked):
                 device.verify_results(args)
 

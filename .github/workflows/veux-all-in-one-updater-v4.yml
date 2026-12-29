@@ -78,6 +78,7 @@ jobs:
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_bakasu_host_hooks.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_susfs_port.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |
@@ -262,6 +263,7 @@ jobs:
         set -euo pipefail
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_auto_follow.py
         "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_fgetpriority.py
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
     - name: Resolve and authenticate upstreams once
       shell: bash
       run: |
