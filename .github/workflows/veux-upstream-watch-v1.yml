@@ -117,6 +117,7 @@ jobs:
                 require(subprocess.run(['git', 'check-ref-format', ref], capture_output=True).returncode == 0,
                         name + ': invalid branch ref')
             recipes = json_read(root / 'common/update/source-recipes.json')['lineages']
+            pending = proof['new_source_not_built'] = []
             lineages = proof.get('lineages', {})
             require(lineages and set(lineages) == set(recipes), 'current build/source lineage mismatch')
             for kernel, row in lineages.items():
@@ -136,7 +137,13 @@ jobs:
                 overlay = json_read(overlay_path)
                 require(overlay.get('kernel') == kernel and overlay.get('targets') == targets,
                         kernel + ': integration target mismatch')
-                require(overlay.get('recipe_blob') == recipes[kernel]['blob'], kernel + ': source recipe mismatch')
+                if overlay.get('recipe_blob') != recipes[kernel]['blob']:
+                    # A reviewed source change waits for the next full build. The new recipe has to be
+                    # the pinned file; the upstream comparison below does not depend on it.
+                    recipe = inside(root, recipes[kernel]['workflow']).read_bytes()
+                    blob = hashlib.sha1(b'blob %d' % len(recipe) + bytes([0]) + recipe).hexdigest()
+                    require(blob == recipes[kernel]['blob'], kernel + ': source recipe mismatch')
+                    pending.append(kernel)
                 for name, edit in overlay['edits'].items():
                     after = edit.get('after')
                     if after and 'sha256' in after:
@@ -197,6 +204,8 @@ jobs:
             if 'reference_run' in report:
                 lines += ['Validated build run: ' + report['reference_run'],
                           'Validated kernel lineages: ' + ', '.join(report['lineages']), '']
+                if report['new_source_not_built']:
+                    lines += ['New source, waiting for the next full build: ' + ', '.join(report['new_source_not_built']), '']
             lines += ['| Component | Repository version | Repository commit | Remote commit | Result |',
                       '|---|---|---|---|---|']
             for name, row in report['components'].items():
@@ -218,6 +227,7 @@ jobs:
             try:
                 proof = validate_current(root)
                 report.update(reference_run=str(proof['run_id']), lineages=sorted(proof['lineages']),
+                              new_source_not_built=sorted(proof['new_source_not_built']),
                               repository_validation='PASS')
                 report['components'], report['updates_found'] = resolve(proof, fetch)
                 report['errors'] = [name + ': ' + row['error'] for name, row in report['components'].items()
