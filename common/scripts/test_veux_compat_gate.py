@@ -47,11 +47,19 @@ class GateTests(unittest.TestCase):
                 g.evaluate("5.4.300", encode(dict(self.values, **{key: "n"})))
             self.assertIn(f"{gate}: {key} is n", str(stop.exception))
 
-    def test_cfi_is_open_only_for_the_uedestroyer_kernels(self):
+    def test_no_kernel_may_lose_cfi(self):
         data = encode(dict(self.values, CONFIG_CFI_CLANG="n", CONFIG_CFI_CLANG_SHADOW="n"))
-        self.assertEqual(g.evaluate("5.4.293", data)["bases"], {"stock": "OPEN", "custom": "PASS"})
-        with self.assertRaises(e.Blocked):
-            g.evaluate("5.4.302", data)
+        for kernel in e.config()["lineages"]:
+            with self.subTest(kernel), self.assertRaises(e.Blocked):
+                g.evaluate(kernel, data)
+
+    def test_all_kernels_share_the_device_tested_vendor_source(self):
+        for kernel, row in e.config()["lineages"].items():
+            with self.subTest(kernel):
+                recipe = (e.REPO / row["workflow"]).read_text()
+                self.assertIn("dereference23/kernel_xiaomi_sm6375", recipe)
+                self.assertNotIn("UEDestroyer", recipe)
+                self.assertIn("clang-r416183b", recipe)
 
     def test_modules_are_refused(self):
         with self.assertRaises(e.Blocked):

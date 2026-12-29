@@ -78,57 +78,6 @@
     "5.4.274"
    ],
    "reason": "Added to the stable kernel after 5.4.274, whose fixed behaviour is what this option selects."
-  },
-  {
-   "option": "ARM64_WORKAROUND_(CLEAN_CACHE|REPEAT_TLBI)|(ARM64|CAVIUM|CAVIUM_TX2|QCOM_FALKOR|QCOM_QDF2400|HISILICON|FUJITSU)_ERRATUM_\\w+|SOCIONEXT_SYNQUACER_PREITS",
-   "status": "accepted",
-   "gates": [
-    "stock_tested"
-   ],
-   "kernels": [
-    "5.4.292",
-    "5.4.293"
-   ],
-   "reason": "Workarounds for other processors that this source removed. The Evolution-X reference kernel runs on veux without them."
-  },
-  {
-   "option": "LTO|THINLTO|LTO_CLANG|UNINLINE_SPIN_UNLOCK|CC_HAS_AUTO_VAR_INIT_ZERO_ENABLER",
-   "status": "accepted",
-   "gates": [
-    "stock_tested",
-    "custom"
-   ],
-   "kernels": [
-    "5.4.292",
-    "5.4.293"
-   ],
-   "reason": "How the kernel is compiled (this source is built with Clang 20 and without LTO), nothing a ROM can see."
-  },
-  {
-   "option": "CFI_CLANG",
-   "status": "accepted",
-   "gates": [
-    "google_r",
-    "google_s"
-   ],
-   "kernels": [
-    "5.4.292",
-    "5.4.293"
-   ],
-   "reason": "Needs LTO, see above. The Evolution-X reference kernel has no CFI either; the stock ROM requirement stays open."
-  },
-  {
-   "option": "CFI_CLANG(_SHADOW)?",
-   "status": "open",
-   "gates": [
-    "stock_rom",
-    "stock_tested"
-   ],
-   "kernels": [
-    "5.4.292",
-    "5.4.293"
-   ],
-   "reason": "The stock ROM asks for CFI and this source cannot be built with it. Goes away with the switch to the dereference23 source."
   }
  ]
 }
