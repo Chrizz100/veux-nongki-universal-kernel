@@ -2,8 +2,6 @@
 # Finished boot.img files for phones without root: any current stock ROM, or a ROM by its download link.
 name: VEUX Boot-Images
 on:
-  push:
-    branches: [compat-gates]
   workflow_dispatch:
     inputs:
       rom:
@@ -40,10 +38,10 @@ permissions:
   contents: read
   actions: read
 env:
-  ROM: ${{ inputs.rom || 'ALLE STOCK' }}
+  ROM: ${{ inputs.rom }}
   LINK: ${{ inputs.link }}
-  KERNEL: ${{ inputs.kernel || '5.4.302' }}
-  VARIANT: ${{ inputs.variant || 'Nofgetpriority' }}
+  KERNEL: ${{ inputs.kernel }}
+  VARIANT: ${{ inputs.variant }}
 jobs:
   plan:
     runs-on: ubuntu-24.04

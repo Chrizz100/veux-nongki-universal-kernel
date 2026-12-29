@@ -170,7 +170,12 @@ class MakeBootTests(unittest.TestCase):
 
     def test_stock_table(self):
         self.assertEqual(len({row[2] for row in m.STOCK.values()}), 9)
-        for version, file, digest in m.STOCK.values():
+        root = TOOL.parents[1]
+        workflow, readme = (root / ".github/workflows/veux-boot-images.yml").read_text(), (root / "README.md").read_text()
+        for name, (version, file, digest) in m.STOCK.items():
+            self.assertIn(f"        - {name} {version}\n", workflow)
+            self.assertIn(f'"{name}"', workflow)
+            self.assertIn(f"|{name}|`{version}`|", readme)
             self.assertIn(f"_{version}_", file)
             self.assertRegex(digest, "^[0-9a-f]{64}$")
 
