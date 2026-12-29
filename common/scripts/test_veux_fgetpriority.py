@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import veux_auto_follow as a  # noqa: E402
 import veux_compat_gate as gate  # noqa: E402
+import veux_emulator_boot as emulator
 import veux_fgetpriority as fgp  # noqa: E402
 import veux_release as release  # noqa: E402
 import veux_update_engine as e  # noqa: E402
@@ -191,7 +192,9 @@ class WiringTests(unittest.TestCase):
                     "compat_gate": {"kernel": "5.4.274", "gates": dict.fromkeys(gate.GATES, {}),
                                     "bases": {"stock": "PASS", "custom": "PASS"},
                                     "hardware": {"stock": 1, "custom": 1}},
-                    "android_versions": gate.ANDROID_VERSIONS}
+                    "android_versions": gate.ANDROID_VERSIONS, "static_boot_sha256": "x",
+                    "emulator": {"status": "PASS", "kernel": "5.4.274", "boot_sha256": "x",
+                                 "tests": sorted(emulator.TESTS)}}
             device = types.SimpleNamespace(verify_results=lambda args: None)
             a.install_promotion_check(device)
             args = types.SimpleNamespace(bundle=bundle, artifacts=artifacts)
@@ -200,9 +203,10 @@ class WiringTests(unittest.TestCase):
             (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, variant="fgp")))
             with self.assertRaises(e.Blocked):
                 device.verify_results(args)
-            (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, compat_gate=None)))
-            with self.assertRaises(e.Blocked):
-                device.verify_results(args)
+            for missing in ("compat_gate", "emulator"):
+                (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, **{missing: None})))
+                with self.assertRaises(e.Blocked):
+                    device.verify_results(args)
 
     def test_same_upstreams_guard(self):
         current = json.loads((e.REPO / "common/contracts/CURRENT_BUILD.json").read_text())["targets"]
