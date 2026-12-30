@@ -1,0 +1,55 @@
+---
+# Temporary proof (branch device-test-274 only, never merged). Full builds, never promotes.
+name: VEUX device test package
+on:
+  push:
+    branches: [device-test-274]
+permissions:
+  contents: read
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  proof:
+    name: ${{ matrix.kernel }} ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        kernel: ['5.4.274']
+        variant: [nofgp]
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Dependencies
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends bc binutils bison build-essential ca-certificates curl dwarves file flex git jq libelf-dev libncurses-dev libssl-dev perl python3 python3-venv python3-yaml qemu-system-arm rsync unzip zip xz-utils zstd
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install ruamel.yaml==0.19.1 PyYAML==6.0.3
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/test_veux_compat_gate.py
+    - name: Build
+      run: |
+        set -euo pipefail
+        PY="$RUNNER_TEMP/veux-python/bin/python"
+        "$PY" -u common/scripts/veux_auto_follow.py resolve --work "$RUNNER_TEMP/veux-targets"
+        "$PY" -u common/scripts/veux_auto_follow.py worker --variant ${{ matrix.variant }} --kernel ${{ matrix.kernel }} --bundle "$RUNNER_TEMP/veux-targets" --work "$RUNNER_TEMP/veux-builds/${{ matrix.kernel }}" --public "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}" --overlays "$RUNNER_TEMP/veux-overlays" --jobs "$(nproc)"
+        python3 -c "import json,sys;r=json.load(open(sys.argv[1]));print('PROOF',r['artifact_name'],'android',r['android_versions'],'hw',r['compat_gate']['hardware'],'warnings',r['warnings'],'image',r['image_bytes'],json.dumps(r['compat_gate']['bases']))" "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}/RESULT.json"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: DEVICETEST_5.4.274_Nofgetpriority
+        path: ${{ runner.temp }}/veux-public/5.4.274/
+        if-no-files-found: error
+        retention-days: 30
+        compression-level: 0
+    - name: Show what failed
+      if: failure()
+      run: |
+        for log in "$RUNNER_TEMP"/veux-builds/diagnostics/*/*.log; do
+          [ -f "$log" ] || continue
+          echo "== $log"; grep -n -m 40 -E "error:|Error [0-9]|undefined |\*\*\*|fatal:|warning:" "$log" || true
+          tail -n 15 "$log"
+        done
