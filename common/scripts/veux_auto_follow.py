@@ -619,8 +619,9 @@ def take_variant(argv):
 
 
 # The driver fixes were made for 5.4.274 and run on a phone there. Every lineage has the same vendor source,
-# and the files they change are identical in all of them, so all get the same fixes. Each fix still checks the
-# checksum of every file before and after; a lineage where one differs stops with "source drift".
+# and the files they change are identical in all of them, so all get the same fixes. The one exception is
+# drivers/base/power/main.c from 5.4.292 on, see wakeup_variants(). Each fix still checks the checksum of
+# every file before and after; a lineage where one differs stops with "source drift".
 FIXED_KERNEL = "5.4.274"
 SHARED_FIXES = (("fixes", {"expected": 0, "apply": 1, "verify_source": 1}),
                 ("rpm", {"expected": 0, "apply": 1, "verify_source": 1, "verify_result": 0}),
@@ -628,9 +629,27 @@ SHARED_FIXES = (("fixes", {"expected": 0, "apply": 1, "verify_source": 1}),
                 ("wakeup", {"expected": 0, "apply": 1, "verify_source": 1, "verify_build": 0, "verify_result": 0}))
 
 
+def wakeup_variants(load, active):
+    """One of the wakeup files differs from 5.4.292 on (official stable change elsewhere in it)."""
+    table = json.loads((REPO / "common/device-fixes/wakeup-main-variants.json").read_text())
+    require(table["schema"] == 1, "wakeup variant table")
+
+    def load_for_lineage():
+        folder, data, proof = load()
+        for row in table["variants"]:
+            if active and active[0] in row["kernels"]:
+                data = json.loads(json.dumps(data))
+                data["files"][table["source"]].update(before_sha256=row["before_sha256"], after_sha256=row["after_sha256"])
+                proof = dict(proof, source_sha256=dict(proof["source_sha256"], **{table["source"]: row["after_sha256"]}))
+        return folder, data, proof
+    load_for_lineage.shared_fix = True
+    return load_for_lineage
+
+
 def install_shared_fixes(device):
     """Apply and check the 5.4.274 driver fixes on every lineage of the fleet."""
     import veux_update_engine as engine
+    active = []   # the lineage of the outermost call; the fixes only see FIXED_KERNEL
 
     def shared(function, position, name):
         def wrapped(*args, **kwargs):
@@ -638,7 +657,11 @@ def install_shared_fixes(device):
             label = args[position]
             require(label in engine.config()["lineages"], "unknown lineage: " + str(label))
             args[position] = FIXED_KERNEL
-            result = function(*args, **kwargs)
+            active.append(active[0] if active else label)
+            try:
+                result = function(*args, **kwargs)
+            finally:
+                active.pop()
             if name.endswith(".apply") and label != FIXED_KERNEL:
                 print(f"SHARED_FIX {label} {name}=PASS (the {FIXED_KERNEL} fix, same files)", flush=True)
             return result
@@ -646,6 +669,8 @@ def install_shared_fixes(device):
         return wrapped
     for module_name, functions in SHARED_FIXES:
         module = getattr(device, module_name)
+        if module_name == "wakeup" and not getattr(module.load, "shared_fix", False):
+            module.load = wakeup_variants(module.load, active)
         for name, position in functions.items():
             function = getattr(module, name)
             if not getattr(function, "shared_fix", False):

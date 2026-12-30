@@ -484,6 +484,7 @@ class SharedFixTests(unittest.TestCase):
     def test_every_lineage_gets_and_must_prove_the_fixes_of_the_tested_kernel(self):
         import veux_release_device as device
         saved = {(m, f): getattr(getattr(device, m), f) for m, fs in a.SHARED_FIXES for f in fs}
+        saved["wakeup", "load"] = device.wakeup.load
         try:
             wanted = {m: getattr(device, m).expected("5.4.274") for m in ("fixes", "rpm", "wakeup")}
             a.install_shared_fixes(device)
@@ -491,7 +492,13 @@ class SharedFixTests(unittest.TestCase):
             for label in e.config()["lineages"]:
                 for m, proof in wanted.items():
                     self.assertTrue(proof)
-                    self.assertEqual(getattr(device, m).expected(label), proof)
+                    got = getattr(device, m).expected(label)
+                    if m == "wakeup":   # one file has its own checksum from 5.4.292 on
+                        main = "drivers/base/power/main.c"
+                        same = got[0]["source_sha256"][main] == proof[0]["source_sha256"][main]
+                        self.assertEqual(same, int(label.split(".")[2]) < 292, label)
+                        got[0]["source_sha256"][main] = proof[0]["source_sha256"][main]
+                    self.assertEqual(got, proof)
                 for m in ("rpm", "rpm24", "wakeup"):
                     with self.assertRaises(Exception):
                         getattr(device, m).verify_result(label, {})
