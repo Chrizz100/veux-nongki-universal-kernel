@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         kernel: ['5.4.274']
-        variant: [nofgp]
+        variant: [fgp]
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       with:
@@ -40,7 +40,7 @@ jobs:
         python3 -c "import json,sys;r=json.load(open(sys.argv[1]));print('PROOF',r['artifact_name'],'android',r['android_versions'],'hw',r['compat_gate']['hardware'],'warnings',r['warnings'],'image',r['image_bytes'],json.dumps(r['compat_gate']['bases']))" "$RUNNER_TEMP/veux-public/${{ matrix.kernel }}/RESULT.json"
     - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
       with:
-        name: DEVICETEST_5.4.274_Nofgetpriority
+        name: DEVICETEST_5.4.274_fgetPriority
         path: ${{ runner.temp }}/veux-public/5.4.274/
         if-no-files-found: error
         retention-days: 30
