@@ -11,6 +11,8 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import veux_auto_follow as a  # noqa: E402
+import veux_compat_gate as gate  # noqa: E402
+import veux_emulator_boot as emulator
 import veux_fgetpriority as fgp  # noqa: E402
 import veux_release as release  # noqa: E402
 import veux_update_engine as e  # noqa: E402
@@ -157,9 +159,10 @@ class WiringTests(unittest.TestCase):
             calls.append(label)
             return Path(work) / "Image", {"kernel": label}
         device = types.SimpleNamespace(compat=types.SimpleNamespace(compile_kernel=fake_compile))
-        saved = release.identity, e.config, release.replay_current
+        saved = release.identity, e.config, release.replay_current, e.package_kernel, e.static_boot
         try:
-            with mock.patch.object(fgp, "apply", return_value={"p": 1}) as apply, \
+            with mock.patch.object(gate, "compile_checked", side_effect=lambda f: f) as checked, \
+                    mock.patch.object(fgp, "apply", return_value={"p": 1}) as apply, \
                     mock.patch.object(fgp, "verify_source") as verify_source, \
                     mock.patch.object(fgp, "verify_build", return_value={"config": "y"}) as verify_build:
                 a.install_variant(device, "fgp")
@@ -167,6 +170,7 @@ class WiringTests(unittest.TestCase):
                 self.assertEqual(e.config()["lineages"]["5.4.292"]["warning_limit"], limit + fgp.WARNING_ALLOWANCE)
                 image, result = device.compat.compile_kernel("5.4.292", {"source": "/s"}, {}, "/w", 2)
             self.assertEqual(calls, ["5.4.292"])
+            checked.assert_called_once_with(fake_compile)
             apply.assert_called_once_with(Path("/s"), "5.4.292", "/w", "fgp")
             verify_source.assert_called_once()
             self.assertEqual(verify_build.call_args.args[-1], limit)   # exact limit outside fgetpriority
@@ -175,7 +179,7 @@ class WiringTests(unittest.TestCase):
             self.assertTrue(release.identity("5.4.274", NamingTests.COMPONENTS).endswith("-fgetPriority" + fgp.short()))
             self.assertFalse(release.replay_current("/s", "5.4.292", {}))   # always fresh integration
         finally:
-            release.identity, e.config, release.replay_current = saved
+            release.identity, e.config, release.replay_current, e.package_kernel, e.static_boot = saved
 
     def test_promotion_accepts_only_nofgp_results(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -184,7 +188,13 @@ class WiringTests(unittest.TestCase):
             (bundle / "targets.json").write_text(json.dumps({"lineages": ["5.4.274"]}))
             (artifacts / "5.4.274").mkdir(parents=True)
             good = {"variant": "nofgp", "fgetpriority": {"source": fgp.expected("5.4.274", "nofgp"),
-                                                         "build": {"config": "absent"}}}
+                                                         "build": {"config": "absent"}},
+                    "compat_gate": {"kernel": "5.4.274", "gates": dict.fromkeys(gate.GATES, {}),
+                                    "bases": {"stock": "PASS", "custom": "PASS"},
+                                    "hardware": {"stock": 1, "custom": 1}},
+                    "android_versions": gate.ANDROID_VERSIONS, "devices": gate.DEVICES, "static_boot_sha256": "x",
+                    "emulator": {"status": "PASS", "kernel": "5.4.274", "boot_sha256": "x",
+                                 "tests": sorted(emulator.TESTS)}}
             device = types.SimpleNamespace(verify_results=lambda args: None)
             a.install_promotion_check(device)
             args = types.SimpleNamespace(bundle=bundle, artifacts=artifacts)
@@ -193,6 +203,10 @@ class WiringTests(unittest.TestCase):
             (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, variant="fgp")))
             with self.assertRaises(e.Blocked):
                 device.verify_results(args)
+            for missing in ("compat_gate", "emulator"):
+                (artifacts / "5.4.274/RESULT.json").write_text(json.dumps(dict(good, **{missing: None})))
+                with self.assertRaises(e.Blocked):
+                    device.verify_results(args)
 
     def test_same_upstreams_guard(self):
         current = json.loads((e.REPO / "common/contracts/CURRENT_BUILD.json").read_text())["targets"]

@@ -11,10 +11,10 @@
 #endif
 #include "uapi.h"
 
-#define KHUSH_VERSION             "0.2-tests.2"
+#define KHUSH_VERSION             "0.2-beta.4"
 
 #define KHUSH_MAX_WATCHED_UIDS    64
-#define KHUSH_MAX_HIDDEN_PKGS     254
+#define KHUSH_MAX_HIDDEN_PKGS     128
 #define KHUSH_MAX_HIDDEN_PATHS    32
 #define KHUSH_MAX_HIDDEN_INOS     8192
 #define KHUSH_MAX_PKG_LEN         96
@@ -32,7 +32,7 @@
 #define KHUSH_APPID_RANGE         10000U
 #define KHUSH_APPID_WORDS         ((KHUSH_APPID_RANGE + 63U) / 64U)
 #define KHUSH_WATCH_HT_SIZE       128U
-#define KHUSH_HIDDEN_HT_SIZE      512U
+#define KHUSH_HIDDEN_HT_SIZE      256U
 #define KHUSH_ALLOW_HASH_SIZE     4096U
 #define KHUSH_ISO_POOL_SIZE       32768U
 
@@ -75,9 +75,8 @@
 /* 23 = KHUSH_TX_KIND_STR16_LIST (defined in uapi.h) */
 #define KHUSH_TX_KIND_PERM_PKGS_BULK 24
 #define KHUSH_TX_KIND_APPOPS_OP_PKG  25
-#define KHUSH_TX_KIND_INST_SESSION   26
 
-#define KHUSH_TX_KIND_MAX            26
+#define KHUSH_TX_KIND_MAX            25
 
 #define KHUSH_RMODE_NONE             0
 #define KHUSH_RMODE_GENERIC          1
@@ -204,7 +203,7 @@ struct khush_kbuf_patch {
 struct khush_str16_fix {
     uint16_t elem_idx;
     uint16_t iso_off;
-    uint8_t  pkg_idx; /* 0..253 -> hidden[], 0xFF -> iso_pool[iso_off] */
+    uint8_t  pkg_idx; /* 0..127 -> hidden[], 0xFF -> iso_pool[iso_off] */
     uint8_t  len;
 };
 

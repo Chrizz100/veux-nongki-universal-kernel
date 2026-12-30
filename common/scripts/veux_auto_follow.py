@@ -559,6 +559,8 @@ def install_variant(device, variant):
     anchors) and gets room for fgetpriority's own compiler warnings; warnings elsewhere keep the
     lineage's exact limit. Every result records and checks the fgetpriority state of its Image.
     """
+    import veux_compat_gate as gate
+    import veux_emulator_boot as emulator
     import veux_fgetpriority as fgp
     import veux_release as release
     import veux_update_engine as engine
@@ -577,7 +579,11 @@ def install_variant(device, variant):
                 row["warning_limit"] += fgp.WARNING_ALLOWANCE
             return cfg
         engine.config = config_with_room
-    compile_kernel = device.compat.compile_kernel
+    engine.package_kernel = gate.open_versions(engine.package_kernel)
+    # The finished boot.img is started in an emulator before it is published.
+    engine.static_boot = emulator.static_boot_and_start(engine.static_boot)
+    # Stock + custom ROM config gate: aligns and checks the .config before anything is compiled.
+    compile_kernel = gate.compile_checked(device.compat.compile_kernel)
 
     def compile_variant(label, state, targets, work, jobs):
         src = Path(state["source"])
@@ -587,6 +593,7 @@ def install_variant(device, variant):
         build = fgp.verify_build(label, variant, work, image, limits[label])
         result["fgetpriority"] = {"source": proof, "build": build}
         result["variant"] = variant
+        result["expected_versions"] = {name: row["version"] for name, row in targets.get("components", {}).items()}
         print(f"FGETPRIORITY {label} {variant}=PASS {build}", flush=True)
         return image, result
     device.compat.compile_kernel = compile_variant
@@ -608,7 +615,9 @@ def take_variant(argv):
 
 
 def install_promotion_check(device):
-    """The promoted (nofgp) results must each prove that their Image has no fgetpriority."""
+    """Promoted (nofgp) results must prove: no fgetpriority in the Image, stock + custom gate passed."""
+    import veux_compat_gate as gate
+    import veux_emulator_boot as emulator
     import veux_fgetpriority as fgp
     verify_results = device.verify_results
 
@@ -619,6 +628,8 @@ def install_promotion_check(device):
             row = json.loads((args.artifacts / label / "RESULT.json").read_text())
             require(row.get("variant") == "nofgp", "only nofgp builds are promoted: " + label)
             fgp.verify_result(label, "nofgp", row)
+            gate.verify_result(label, row)
+            emulator.verify_result(label, row)
     device.verify_results = verify_with_variant
 
 

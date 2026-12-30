@@ -4,6 +4,13 @@ Aktuelle Reparatur: DTB-Prüfung und Fehlerdiagnose von Run 36308814641 auf main
 c8effdf273804bd6f949da2c1af9e8feeea124d8. Die frühere Reparatur für Run
 36306478920 bleibt enthalten.
 
+## Gemeinsame Quelle seit 29.12.2026
+
+5.4.292 und 5.4.293 werden aus derselben Quelle gebaut wie die übrigen vier
+(dereference23 `20240619`, Clang r416183b). Alle sechs DTBs haben damit denselben
+festen Hash; die Referenz aus der nativen Quelle (nächster Abschnitt) nutzt
+zurzeit keine Lineage.
+
 ## DTB-Reparatur vom 27.09.2026
 
 Die bisherige Engine verglich jede Lineage mit dem Golden-DTB von 5.4.274.

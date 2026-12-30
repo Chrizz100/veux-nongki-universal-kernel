@@ -1,0 +1,83 @@
+{
+ "exceptions": [
+  {
+   "option": "TRACE_GPU_MEM",
+   "status": "accepted",
+   "gates": [
+    "google_s"
+   ],
+   "reason": "No prompt in Kconfig: only a GPU driver can select it and none in these sources does. The Evolution-X kernel lacks it too."
+  },
+  {
+   "option": "HAVE_MOVE_P(MD|UD)",
+   "status": "accepted",
+   "gates": [
+    "google_s",
+    "custom"
+   ],
+   "reason": "Architecture flag that the 2024 source does not have. It only makes mremap() of large areas faster."
+  },
+  {
+   "option": "HAVE_ARCH_USERFAULTFD_MINOR",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "reason": "Not in the 2024 source. Optional userfaultfd feature that user space has to query before using it."
+  },
+  {
+   "option": "HZ_100",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "reason": "Our kernels use a 250 Hz timer on purpose, as on the tested device. User space always sees 100 Hz."
+  },
+  {
+   "option": "SPRD_ROTATION_TASK",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "reason": "Scheduler tuning of that kernel, no interface."
+  },
+  {
+   "option": "WIREGUARD|CRYPTO_(ARCH_HAVE_)?LIB_(CHACHA|CURVE25519|POLY1305|CHACHA20POLY1305)(_GENERIC)?|CRYPTO_(CHACHA20|POLY1305)_NEON",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "reason": "The kernel WireGuard driver and its crypto library are not in these sources. Android does not need them; the WireGuard app falls back to its own user space tunnel."
+  },
+  {
+   "option": "SURFACE_PLATFORMS",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "reason": "Empty menu for Microsoft Surface devices."
+  },
+  {
+   "option": "ARM64_ERRATUM_3194386",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "kernels": [
+    "5.4.274"
+   ],
+   "reason": "Added to the stable kernel after 5.4.274."
+  },
+  {
+   "option": "PROC_MEM_ALWAYS_FORCE",
+   "status": "accepted",
+   "gates": [
+    "custom"
+   ],
+   "kernels": [
+    "5.4.274"
+   ],
+   "reason": "Added to the stable kernel after 5.4.274, whose fixed behaviour is what this option selects."
+  }
+ ]
+}

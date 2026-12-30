@@ -17,6 +17,8 @@ from pathlib import Path
 REGION = re.compile(r"(<!-- veux:auto (?P<name>[a-z-]+) -->\n)(?P<body>.*?)(<!-- /veux:auto -->)", re.S)
 REGIONS = ("platform", "table", "checks")
 STATIC_OK = "compile-package-static-validated"
+TEST_VERSION = "TEST VERSION – never started on a phone (STATIC BOOT PASS)"
+OLDER_PASS = "STATIC BOOT PASS – another build of this kernel runs on a phone"
 REPO = Path(__file__).resolve().parents[2]
 KHUSH_PAYLOAD = REPO / "common/khush/payload"
 FGP_PIN = REPO / "common/fgetpriority/payload/PIN.txt"
@@ -34,8 +36,13 @@ def label(kernel, current, validated):
     want = validated.get(kernel)
     if want and (want.get("resukisu"), want.get("uapi"), want.get("susfs")) == (
             c["resukisu"]["version"], c["resukisu"]["uapi"], c["susfs"]["version"]):
-        return "DEVICE PASS"
-    return "STATIC BOOT PASS"
+        if "nomount" in want and want["nomount"] != c["nomount"]["version"]:
+            return OLDER_PASS
+        if "khush" in want and want["khush"] != (khush(current) or {}).get("version"):
+            return OLDER_PASS
+        # Say what was on the phone: one variant on one ROM is no proof for the others.
+        return "DEVICE PASS" + (f" ({want['scope']})" if want.get("scope") else "")
+    return OLDER_PASS if want else TEST_VERSION
 
 
 def resukisu_text(c):
@@ -87,13 +94,19 @@ def platform(current):
     return lines
 
 
+def config_text(row):
+    """Stock / custom ROM config gate of this build (veux_compat_gate.py); not a boot test."""
+    bases = (row.get("compat_gate") or {}).get("bases")
+    return ", ".join(f"{base.capitalize()} {state}" for base, state in sorted(bases.items(), reverse=True)) if bases else "–"
+
+
 def table(current, validated):
     c = components(current)
-    rows = ["|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Validation|", "|-|-|-:|-:|-:|-|-|-|-|"]
+    rows = ["|Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|", "|-|-|-:|-:|-:|-|-|-|-|-|"]
     kh, variants = khush_text(current), variants_text()
     for kernel in sorted(current["lineages"], key=lambda k: [int(p) for p in k.split(".")]):
         rows.append(f"|**{kernel}**|{resukisu_text(c)}|{c['resukisu']['uapi']}|{c['susfs']['version']}|"
-                    f"{c['nomount']['version']}|{kh}|{variants}|A13 stock vendor|**{label(kernel, current, validated)}**|")
+                    f"{c['nomount']['version']}|{kh}|{variants}|Android 13 stock; custom ROMs 13–17 (untested)|{config_text(current['lineages'][kernel])}|**{label(kernel, current, validated)}**|")
     return "\n".join(rows) + "\n"
 
 
@@ -103,7 +116,9 @@ def checks(current):
             f"* UAPI {c['resukisu']['uapi']} checks\n"
             f"* SUSFS {c['susfs']['version']} integration checks\n"
             f"* KHush source and build checks\n"
-            f"* fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)\n")
+            f"* fgetpriority checks (built in for `fgetPriority`, absent from `Nofgetpriority`)\n"
+            f"* Configuration check against the stock Android 13 ROM and the Android 16 custom ROM kernel "
+            f"(OPEN: known gap, see `common/compat/exceptions.json`; no boot test)\n")
 
 
 def render(readme, current, validated):

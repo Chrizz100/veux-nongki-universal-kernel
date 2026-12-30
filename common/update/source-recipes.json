@@ -35,25 +35,27 @@
       }
     },
     "5.4.292": {
-      "workflow": ".github/workflows/14-veux-5.4.292-resukisu-35157-susfs-update-r1.yml",
-      "blob": "caa8837ab3e7d35727947acbcde8e4965bc65eea",
+      "workflow": ".github/workflows/veux-5.4.292-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "8c52e729bfedea53b083682b0364de8e13d1f033",
       "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
       "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
-      "warning_limit": 9,
+      "warning_limit": 3,
       "dtb": {
         "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
-        "reference": "native-source"
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
       }
     },
     "5.4.293": {
-      "workflow": ".github/workflows/13-veux-5.4.293-resukisu-35157-susfs-update-r1.yml",
-      "blob": "0c8a9dc8327f11dec80b8d6991ea5467d9ed1374",
+      "workflow": ".github/workflows/veux-5.4.293-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "cadf90c1edac230bd6ffe918f9b7cee25f937da1",
       "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
       "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
-      "warning_limit": 9,
+      "warning_limit": 3,
       "dtb": {
         "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
-        "reference": "native-source"
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
       }
     },
     "5.4.300": {

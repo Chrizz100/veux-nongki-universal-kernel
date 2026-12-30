@@ -1,0 +1,122 @@
+---
+# Finished boot.img files for phones without root: any current stock ROM, or a ROM by its download link.
+name: VEUX Boot-Images
+on:
+  workflow_dispatch:
+    inputs:
+      rom:
+        description: Stock-ROM auf dem Handy (exakt diese Version), alle, oder eigener Link
+        type: choice
+        default: ALLE STOCK
+        options:
+        - ALLE STOCK
+        - GLOBAL OS1.0.12.0.TKCMIXM
+        - EU OS1.0.13.0.TKCEUXM
+        - INDIA OS1.0.9.0.TKCINXM
+        - INDONESIA OS1.0.10.0.TKCIDXM
+        - JAPAN OS1.0.8.0.TKCJPXM
+        - RUSSIA OS1.0.9.0.TKCRUXM
+        - TAIWAN OS1.0.8.0.TKCTWXM
+        - TURKEY OS1.0.8.0.TKCTRXM
+        - CHINA OS1.0.10.0.TKCCNXM
+        - LINK
+      link:
+        description: Nur bei LINK - direkter https-Link zum ROM-Zip (Custom oder Stock)
+        type: string
+        default: ''
+      kernel:
+        description: Kernel (neuester fertiger Build des Updaters)
+        type: choice
+        default: 5.4.274
+        options: ['5.4.274', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
+      variant:
+        description: Variante
+        type: choice
+        default: Nofgetpriority
+        options: [Nofgetpriority, fgetPriority]
+permissions:
+  contents: read
+  actions: read
+env:
+  ROM: ${{ inputs.rom }}
+  LINK: ${{ inputs.link }}
+  KERNEL: ${{ inputs.kernel }}
+  VARIANT: ${{ inputs.variant }}
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      roms: ${{ steps.plan.outputs.roms }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      name: ${{ steps.plan.outputs.name }}
+    steps:
+    - id: plan
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        case "$ROM" in
+          "ALLE STOCK") roms='["GLOBAL","EU","INDIA","INDONESIA","JAPAN","RUSSIA","TAIWAN","TURKEY","CHINA"]' ;;
+          LINK) [[ "$LINK" == https://* ]] || { echo "::error::Bei LINK muss ein https-Link eingetragen sein"; exit 1; }; roms='["LINK"]' ;;
+          *) roms="[\"${ROM%% *}\"]" ;;
+        esac
+        # Newest finished package of this kernel that the updater built on main.
+        gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[]
+          | select(.expired|not) | select(.workflow_run.head_branch=="main") | "\(.created_at) \(.id) \(.name)"' > all.txt
+        row="$(grep -E " VEUX_${KERNEL//./\\.}-BakaSU[^ ]*-${VARIANT}[^ ]*$" all.txt | sort -r | head -n 1 || true)"
+        [ -n "$row" ] || { echo "::error::Kein fertiger Build von $KERNEL $VARIANT gefunden; zuerst den Updater laufen lassen"; exit 1; }
+        read -r _ id name <<< "$row"
+        { echo "roms=$roms"; echo "artifact=$id"; echo "name=$name"; } >> "$GITHUB_OUTPUT"
+        echo "Kernel: $name" | tee -a "$GITHUB_STEP_SUMMARY"
+  image:
+    needs: plan
+    name: ${{ matrix.rom }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        rom: ${{ fromJSON(needs.plan.outputs.roms) }}
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      with:
+        persist-credentials: false
+    - name: Load the kernel package
+      env:
+        GH_TOKEN: ${{ github.token }}
+        ARTIFACT: ${{ needs.plan.outputs.artifact }}
+      run: |
+        set -euo pipefail
+        mkdir package out
+        gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT/zip" > package.zip
+        unzip -q package.zip -d package
+        (cd package && sha256sum --quiet -c SHA256SUMS.txt)
+    - name: Make the boot image
+      env:
+        TARGET: ${{ matrix.rom }}
+        NAME: ${{ needs.plan.outputs.name }}
+      run: |
+        set -euo pipefail
+        kernel="$(find package -name '*_AnyKernel.zip')"
+        if [ "$TARGET" = LINK ]; then rom="$LINK"; label=ROM; else rom="$TARGET"; label="$TARGET"; fi
+        python3 tools/veux_make_boot.py "$rom" "$kernel" -o "out/${label}_${NAME}_boot.img" | tee -a "$GITHUB_STEP_SUMMARY"
+        (cd out && sha256sum -- *.img > SHA256SUMS.txt)
+        echo "ARTIFACT_NAME=boot_${label}_${NAME}" >> "$GITHUB_ENV"
+    # Custom ROMs keep their recovery elsewhere, so this start is only defined for the stock ramdisk.
+    - name: Start it in the emulator
+      if: matrix.rom != 'LINK'
+      run: |
+        set -euo pipefail
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends qemu-system-arm python3-venv
+        python3 -m venv "$RUNNER_TEMP/veux-python"
+        "$RUNNER_TEMP/veux-python/bin/python" -m pip install -q ruamel.yaml==0.19.1 PyYAML==6.0.3
+        image="$(find out -name '*_boot.img' ! -name 'original-*')"
+        "$RUNNER_TEMP/veux-python/bin/python" common/scripts/veux_emulator_boot.py "$image" --stock-only --work "$RUNNER_TEMP" | tee -a "$GITHUB_STEP_SUMMARY"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: ${{ env.ARTIFACT_NAME }}
+        path: out/
+        if-no-files-found: error
+        retention-days: 90

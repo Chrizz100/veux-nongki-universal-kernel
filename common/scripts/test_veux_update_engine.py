@@ -21,8 +21,7 @@ import veux_update_engine as e
 class EngineTests(unittest.TestCase):
     def test_all_six_dtb_policies_are_explicit(self):
         recipes = e.config()["lineages"]
-        self.assertEqual({k for k, r in recipes.items() if r["dtb"]["reference"] == "native-source"},
-                         {"5.4.292", "5.4.293"})
+        self.assertEqual({r["dtb"]["reference"] for r in recipes.values()}, {"pinned"})
         golden = e.yaml_read(e.REPO / e.config()["golden_contract"])["dtb"]["sha256"]
         for label, recipe in recipes.items():
             self.assertEqual(recipe["dtb"]["path"], "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb")
@@ -30,6 +29,12 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual(recipe["dtb"]["sha256"], golden)
 
     def test_native_dtb_reference_accepts_own_hash_and_rejects_changed_dtb(self):
+        native = e.config()   # no lineage uses this policy at the moment, the engine still offers it
+        for label in ("5.4.292", "5.4.293"):
+            native["lineages"][label]["dtb"] = {"path": native["lineages"][label]["dtb"]["path"],
+                                                "reference": "native-source"}
+        patcher = mock.patch.object(e, "config", return_value=native)
+        patcher.start(); self.addCleanup(patcher.stop)
         for label in ("5.4.292", "5.4.293"):
             with self.subTest(kernel=label), tempfile.TemporaryDirectory() as d:
                 work = Path(d); src = work / "source"; src.mkdir(); out = work / "original-out"; out.mkdir()
