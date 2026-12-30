@@ -218,7 +218,7 @@ class EngineTests(unittest.TestCase):
 
     def test_repository_contracts(self):
         cfg, fleet = e.check_repo()
-        self.assertEqual(len(fleet["lineages"]), 6)
+        self.assertEqual(len(fleet["lineages"]), 10)
         for row in cfg["lineages"].values():
             if "golden_transform" in row:
                 t = row["golden_transform"]

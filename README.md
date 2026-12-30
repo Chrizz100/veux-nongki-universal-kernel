@@ -8,7 +8,7 @@ Custom 5.4 kernel builds for **Xiaomi / POCO `veux` (SM6375)** with **BakaSU**, 
 > |-|-|
 > |**5.4.274** `fgetPriority`|✅ **Tested** on a real `veux` with stock Global `V816.0.12.0.TKCMIXM` (Android 13), 30 December 2026. Mobile network not tested|
 > |**5.4.274** `Nofgetpriority`|🧪 Test version, this variant has not been started on a phone|
-> |**5.4.292, 5.4.293, 5.4.300, 5.4.301, 5.4.302**|🧪 **Test versions, never started on a phone**|
+> |**5.4.280, 5.4.284, 5.4.286, 5.4.289, 5.4.292, 5.4.293, 5.4.300, 5.4.301, 5.4.302**|🧪 **Test versions, never started on a phone**|
 > |Any kernel on a **custom ROM** or on **`peux`**|🧪 Not tested on a phone|
 >
 > Test versions passed every check that works without a phone (build, configuration, drivers, start in an emulator). That is **no proof** that they start on yours. Flash them only if you have an unlocked bootloader, a backup of your data, your original `boot.img` and a PC with `fastboot`.
@@ -21,7 +21,7 @@ Each build integrates:
 * **BakaSU** — KernelSU-based root, built in (driver version and UAPI: see *Supported platform*).
 * **SUSFS `2.4.0`** — backported to the 5.4 base.
 * **NoMount** (`maxsteeel/nomount`).
-* **KHush** — in-tree, kernel-level app- and folder-hiding hooked into binder and the VFS layer, built into all six lineages (`CONFIG_KHUSH=y`; version and pin: see *Available builds*).
+* **KHush** — in-tree, kernel-level app- and folder-hiding hooked into binder and the VFS layer, built into every lineage (`CONFIG_KHUSH=y`; version and pin: see *Available builds*).
 
 **fgetpriority — two variants of every kernel:** the updater builds each lineage twice: `…-fgetPriority<rev>` with fgetpriority (`getpriority` hiding, aerath-stuff/fgetpriority) built in, and `…-Nofgetpriority` without it. Because fgetpriority is detectable by some scanners, pick the variant yourself. Both variants come from the same promoted sources and go through the same build, packaging and static boot checks.
 
@@ -51,8 +51,10 @@ The target platform is:
 These builds must not all be described as Xiaomi stock kernels.
 
 * **5.4.274** is the lineage closest to the original VEUX vendor-kernel base used by this project.
-* **5.4.292, 5.4.293, 5.4.300, 5.4.301 and 5.4.302** are newer VEUX-compatible Linux 5.4 lineages / stable ports.
-* All six are built from the **same vendor source** (dereference23 `20240619`) and the same Clang; they differ in the official Linux 5.4 updates on top.
+* **5.4.280, 5.4.284, 5.4.286, 5.4.289, 5.4.292, 5.4.293, 5.4.300, 5.4.301 and 5.4.302** are newer VEUX-compatible Linux 5.4 lineages / stable ports.
+* All are built from the **same vendor source** (dereference23 `20240619`) and the same Clang; they differ in the official Linux 5.4 updates on top.
+* All get the same driver fixes for charging, RPM sleep and wakeup that run in the tested 5.4.274.
+* **5.4.289** is the version Xiaomi itself ships on the EU stock ROM `OS1.0.13.0.TKCEUXM`.
 * The newer kernel versions were **not released by Xiaomi as official VEUX stock kernels**.
 * They are built to remain compatible with the **VEUX Android 13 stock ROM / stock vendor environment**; that was checked without a phone only.
 
@@ -73,7 +75,7 @@ Kernel version alone is therefore not a compatibility guarantee.
 
 ## Validation status
 
-All six current builds (component versions above), with **KHush** built in — passed the checks below. The `fgetPriority` variant runs through the same checks right after the promotion; its result is shown in the updater run, not here:
+All current builds (component versions above), with **KHush** built in — passed the checks below. The `fgetPriority` variant runs through the same checks right after the promotion; its result is shown in the updater run, not here:
 
 * Build
 * Packaging
@@ -96,7 +98,7 @@ A **STATIC BOOT PASS** is not the same as a **DEVICE PASS**. Static validation v
 
 ### Device validation
 
-**5.4.274 `fgetPriority`** (BakaSU 35354 / SUSFS 2.4.0 / NoMount 24 / KHush 0.2-beta.4) runs on a real VEUX with stock Global `V816.0.12.0.TKCMIXM` (30 December 2026, installed with the AnyKernel3 ZIP, checksum read back on the phone). Not tested there: mobile network. Custom ROMs, PEUX and the other five kernels have not been booted on a phone yet.
+**5.4.274 `fgetPriority`** (BakaSU 35354 / SUSFS 2.4.0 / NoMount 24 / KHush 0.2-beta.4) runs on a real VEUX with stock Global `V816.0.12.0.TKCMIXM` (30 December 2026, installed with the AnyKernel3 ZIP, checksum read back on the phone). Not tested there: mobile network. Custom ROMs, PEUX and the other kernels have not been booted on a phone yet.
 
 An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before KHush — was flashed and booted on real VEUX hardware as well. It predates the current component set.
 
@@ -169,8 +171,8 @@ After the installation:
 * Android 12 and older are **not supported**; custom ROMs with Android 13–17 are not tested on a phone
 * A custom ROM may use a compatible vendor base, but that does **not** automatically make it supported
 * Kernel version alone is not a compatibility guarantee
-* 5.4.292 / 5.4.293 / 5.4.300 / 5.4.301 / 5.4.302 should be treated as test builds until real-device validation is completed
-* Do not describe 5.4.292 / 5.4.293 / 5.4.300 / 5.4.301 / 5.4.302 as official Xiaomi stock-kernel releases
+* Every kernel except 5.4.274 should be treated as test builds until real-device validation is completed
+* Do not describe any of these builds as official Xiaomi stock-kernel releases
 
 ## Disclaimer
 

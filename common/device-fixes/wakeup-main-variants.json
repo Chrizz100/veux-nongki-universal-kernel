@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "id": "wakeup-main-variants",
+  "source": "drivers/base/power/main.c",
+  "note": "From 5.4.292 on, official Linux stable changed device_resume() in this file. The wakeup patch touches other functions; it applies unchanged and has its own checksums here.",
+  "variants": [
+    {
+      "kernels": [
+        "5.4.292",
+        "5.4.293"
+      ],
+      "before_sha256": "063e24126059074106cc708df38f16f7d1c0e493885b84b96dca8d11368b8e00",
+      "after_sha256": "08eef5ed1eee804a8b70de8b1e63d70df2344d780971b07af176e312596590a4"
+    },
+    {
+      "kernels": [
+        "5.4.300",
+        "5.4.301",
+        "5.4.302"
+      ],
+      "before_sha256": "52272c85f9b0174b36d9d2a728a698302a80b99dd172873bdd7788958bd4ca22",
+      "after_sha256": "173160ad17e85aa22fb03efb7c646156863935617b23b1678a05d083862628d2"
+    }
+  ]
+}

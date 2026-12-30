@@ -37,12 +37,25 @@ def compare(targets, lookup):
     return rows
 
 
-def decide(event, rows):
+def waiting(current, recipes, folder):
+    """Lineages whose source was added or changed since the last full build."""
+    result = []
+    for label, recipe in recipes.items():
+        overlay = folder / label / "overlay.json"
+        if label not in current["lineages"] or not overlay.is_file() \
+                or json.loads(overlay.read_text()).get("recipe_blob") != recipe["blob"]:
+            result.append(label)
+    return result
+
+
+def decide(event, rows, new_sources=()):
     if event != "schedule":
         return True, "started by hand: always builds"
     moved = [row["component"] for row in rows if row["moved"]]
     if moved:
         return True, "moved since the last build: " + ", ".join(moved)
+    if new_sources:
+        return True, "new kernel source, not built yet: " + ", ".join(new_sources)
     return False, "no upstream moved since the last build: nothing to build this week"
 
 
@@ -60,9 +73,11 @@ def main(argv=None):
     parser.add_argument("--current-build", type=Path, default=Path("common/contracts/CURRENT_BUILD.json"))
     parser.add_argument("--event", default=os.environ.get("GITHUB_EVENT_NAME", "workflow_dispatch"))
     args = parser.parse_args(argv)
-    targets = json.loads(args.current_build.read_text())["targets"]
-    rows = compare(targets, remote_commit)
-    build, reason = decide(args.event, rows)
+    current = json.loads(args.current_build.read_text())
+    rows = compare(current["targets"], remote_commit)
+    repo = Path(__file__).resolve().parents[2]
+    recipes = json.loads((repo / "common/update/source-recipes.json").read_text())["lineages"]
+    build, reason = decide(args.event, rows, waiting(current, recipes, repo / "common/update/current"))
     text = summary(rows, build, reason)
     print(text)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

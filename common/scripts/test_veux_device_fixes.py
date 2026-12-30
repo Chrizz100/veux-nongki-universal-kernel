@@ -376,7 +376,7 @@ class DeviceTests(unittest.TestCase):
         run = '\n'.join(s.get('run', '') for s in steps)
         # The required device worker is reached through the auto-follow wrapper, which only
         # adds BakaSU host hooks around it and then delegates to veux_release_device.main().
-        self.assertEqual(run.count('veux_auto_follow.py worker'), 6)
+        self.assertEqual(run.count('veux_auto_follow.py worker'), len(e.config()['lineages']))
         self.assertNotIn('veux_release_device.py worker', run)
         wrapper = (e.REPO / 'common/scripts/veux_auto_follow.py').read_text()
         self.assertIn('import veux_release_device as device', wrapper)

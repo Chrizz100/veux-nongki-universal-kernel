@@ -64,9 +64,10 @@
     "custom"
    ],
    "kernels": [
-    "5.4.274"
+    "5.4.274",
+    "5.4.280"
    ],
-   "reason": "Added to the stable kernel after 5.4.274."
+   "reason": "Added to the stable kernel after 5.4.280; these sources do not know the option."
   },
   {
    "option": "PROC_MEM_ALWAYS_FORCE",
@@ -75,9 +76,11 @@
     "custom"
    ],
    "kernels": [
-    "5.4.274"
+    "5.4.274",
+    "5.4.280",
+    "5.4.284"
    ],
-   "reason": "Added to the stable kernel after 5.4.274, whose fixed behaviour is what this option selects."
+   "reason": "Added to the stable kernel after 5.4.284; before that the behaviour this option selects was fixed."
   }
  ]
 }

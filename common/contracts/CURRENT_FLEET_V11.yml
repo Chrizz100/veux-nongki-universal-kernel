@@ -1,0 +1,35 @@
+schema: 1
+contract: CURRENT_FLEET_V11
+status: ten-lineages-one-vendor-source
+device: veux
+platform: sm6375
+target: android13-stock-vendor
+repository:
+  branch: main
+  previous_contract: common/contracts/CURRENT_FLEET_V10.yml
+  previous_contract_blob: a051e7dd90cbf08c195087e785277847511c0017
+policy:
+  lineage_count: 10
+  device_pass_is_never_inferred_from_static: true
+# What was built last, with versions and checksums, is recorded in CURRENT_BUILD.json.
+lineages:
+  5.4.274:
+    profile_blob: 69533f627c0c198362fdf203988edf881171b382
+  5.4.280:
+    profile_blob: 18f1b34d8103a0fc4ccca5e6f5c2fc6a8ce2e9a1
+  5.4.284:
+    profile_blob: 3a9071f6022de5ecd136edccd02ca17f8df47aed
+  5.4.286:
+    profile_blob: 3673f1c96ab02fdc5ca51a1ff05a5b4f93690e35
+  5.4.289:
+    profile_blob: f79bcf213a280152821485cf48f7c1ace6aaa46a
+  5.4.292:
+    profile_blob: 607eaee2eeab008b587b612efcba33ff3798dc93
+  5.4.293:
+    profile_blob: b1dc6916ac389def4db298fbb7b82055dbbd3a80
+  5.4.300:
+    profile_blob: 103ff42d28347eaaeb6e3c847a5a7bba122b6d83
+  5.4.301:
+    profile_blob: d4199afe050268a9921bafbcac63407df18f1318
+  5.4.302:
+    profile_blob: 81bc186ecd3a021c455769d3a61ef0a46b6b1b73

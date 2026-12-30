@@ -28,7 +28,7 @@ on:
         description: Kernel (neuester fertiger Build des Updaters)
         type: choice
         default: 5.4.274
-        options: ['5.4.274', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
+        options: ['5.4.274', '5.4.280', '5.4.284', '5.4.286', '5.4.289', '5.4.292', '5.4.293', '5.4.300', '5.4.301', '5.4.302']
       variant:
         description: Variante
         type: choice

@@ -13,6 +13,9 @@ from unittest import mock
 import zipfile
 import veux_update_engine as e
 import veux_release as r
+import veux_auto_follow
+
+veux_auto_follow.install_fleet_size()   # as "promote" does: every lineage of the fleet instead of six
 
 class ReleaseTests(unittest.TestCase):
     def source(self, root):
@@ -156,7 +159,7 @@ class ReleaseTests(unittest.TestCase):
             e.write_json(folder/'RESULT.json',row)
         return repo,t,argparse.Namespace(bundle=bundle,artifacts=arts,overlays=overlays,output=root/'promotion')
 
-    def test_promotion_pushes_only_after_six_validated_results(self):
+    def test_promotion_pushes_only_after_every_validated_result(self):
         with tempfile.TemporaryDirectory() as d:
             repo,t,args=self.fixture(Path(d))
             def normalized(donor,entry,dest):shutil.copytree(donor/'kernel',dest)
@@ -167,9 +170,17 @@ class ReleaseTests(unittest.TestCase):
             self.assertNotEqual(head,t['repository_sha'])
             self.assertEqual(e.git(repo,'ls-remote','origin','refs/heads/main').split()[0],head)
             self.assertEqual((repo/'golden').read_text(),'immutable')
-            manifest=json.loads((repo/r.CURRENT).read_text());self.assertEqual(len(manifest['lineages']),6)
+            manifest=json.loads((repo/r.CURRENT).read_text());self.assertEqual(set(manifest['lineages']),set(t['lineages']))
+            self.assertEqual(len(manifest['lineages']),10)
             self.assertFalse(manifest['device_pass_inferred'])
             self.assertFalse(e.git(repo,'status','--porcelain'))
+
+    def test_promotion_needs_every_lineage(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo,t,args=self.fixture(Path(d));shutil.rmtree(args.artifacts/'5.4.289')
+            with mock.patch.object(e,'REPO',repo),self.assertRaisesRegex(Exception,'one successful result of every lineage'):
+                r.promote(args)
+            self.assertEqual(e.git(repo,'rev-parse','HEAD'),t['repository_sha'])
 
     def test_promotion_blocks_corrupt_boot_and_moved_main(self):
         for mode in ('boot','moved'):
@@ -184,7 +195,7 @@ class ReleaseTests(unittest.TestCase):
                 with mock.patch.object(e,'REPO',repo),mock.patch.object(e,'check_repo',return_value=({'golden_contract':'golden'},{})), \
                      mock.patch.object(e,'config',return_value={'golden_contract':'golden'}), \
                      mock.patch.object(e,'normalized_resukisu',side_effect=lambda donor,entry,dest:shutil.copytree(donor/'kernel',dest)):
-                    with self.assertRaises(e.Blocked):r.promote(args)
+                    with self.assertRaisesRegex(Exception,{'boot':'boot hash','moved':'main moved'}[mode]):r.promote(args)
                 self.assertEqual(e.git(repo,'rev-parse','HEAD'),t['repository_sha'])
                 self.assertFalse(e.git(repo,'status','--porcelain'))
 

@@ -76,6 +76,13 @@ class GateTests(unittest.TestCase):
             self.assertTrue(set(row["gates"]) <= set(g.GATES))
             self.assertIsNone(g.exception("5.4.274", row["gates"][0], "CONFIG_KSU", [row]))
 
+    def test_later_stable_options_are_only_excused_where_the_source_lacks_them(self):
+        rows = json.loads((g.DATA / "exceptions.json").read_text())["exceptions"]
+        for option, last in (("ARM64_ERRATUM_3194386", 280), ("PROC_MEM_ALWAYS_FORCE", 284)):
+            for kernel in e.config()["lineages"]:
+                excused = g.exception(kernel, "custom", "CONFIG_" + option, rows) is not None
+                self.assertEqual(excused, int(kernel.split(".")[2]) <= last, (option, kernel))
+
     def test_changed_reference_data_is_refused(self):
         with mock.patch.object(g.hashlib, "sha256") as sha:
             sha.return_value.hexdigest.return_value = "0" * 64

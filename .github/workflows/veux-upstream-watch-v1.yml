@@ -119,7 +119,9 @@ jobs:
             recipes = json_read(root / 'common/update/source-recipes.json')['lineages']
             pending = proof['new_source_not_built'] = []
             lineages = proof.get('lineages', {})
-            require(lineages and set(lineages) == set(recipes), 'current build/source lineage mismatch')
+            # A lineage that was added waits for its first full build.
+            require(lineages and set(lineages) <= set(recipes), 'current build/source lineage mismatch')
+            pending.extend(sorted(set(recipes) - set(lineages)))
             for kernel, row in lineages.items():
                 require(re.fullmatch(r'5\.4\.[0-9]+', kernel) and row.get('kernel') == kernel,
                         'invalid lineage identity')
