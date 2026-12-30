@@ -63,7 +63,7 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|
 |-|-|-:|-:|-:|-|-|-|-|-|
-|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS – an earlier build of this kernel runs on a phone**|
+|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS – another build of this kernel runs on a phone**|
 |**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
 |**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
 |**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
@@ -165,8 +165,8 @@ After the installation:
 ## Important
 
 * **VEUX / PEUX (SM6375) only**; PEUX is covered by the same driver and emulator checks, not booted yet
-* **Validated target: Android 13 stock ROM / stock vendor**
-* Android 11, Android 12 and Android 14 are currently **not validated**
+* **Tested on a phone: only 5.4.274 `fgetPriority` on stock Global Android 13**; everything else is a test version
+* Android 12 and older are **not supported**; custom ROMs with Android 13–17 are not tested on a phone
 * A custom ROM may use a compatible vendor base, but that does **not** automatically make it supported
 * Kernel version alone is not a compatibility guarantee
 * 5.4.292 / 5.4.293 / 5.4.300 / 5.4.301 / 5.4.302 should be treated as test builds until real-device validation is completed
@@ -176,4 +176,4 @@ After the installation:
 
 Flashing a custom kernel modifies the device boot environment. Keep a working recovery / rollback method available before installing.
 
-Use these builds only on the intended VEUX / SM6375 target and only with a compatible Android 13 vendor environment unless another platform has been explicitly validated.
+Use these builds only on the intended VEUX / SM6375 target and only on the ROMs named above. For test versions, keep the way back ready.
