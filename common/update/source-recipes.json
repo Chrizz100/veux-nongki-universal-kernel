@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "fleet_contract": "common/contracts/CURRENT_FLEET_V10.yml",
+  "fleet_contract": "common/contracts/CURRENT_FLEET_V11.yml",
   "golden_contract": "common/contracts/GOLDEN_BASELINE.yml",
   "lineages": {
     "5.4.274": {
@@ -28,6 +28,54 @@
         }
       },
       "warning_limit": 2,
+      "dtb": {
+        "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
+      }
+    },
+    "5.4.280": {
+      "workflow": ".github/workflows/veux-5.4.280-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "e18bceec951e17b10834cfbb073d26bfcc5929ef",
+      "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
+      "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
+      "warning_limit": 3,
+      "dtb": {
+        "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
+      }
+    },
+    "5.4.284": {
+      "workflow": ".github/workflows/veux-5.4.284-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "6d6749dc997eeda558f0d4377e5489b78945dff6",
+      "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
+      "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
+      "warning_limit": 3,
+      "dtb": {
+        "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
+      }
+    },
+    "5.4.286": {
+      "workflow": ".github/workflows/veux-5.4.286-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "ce1c9a39dfe683f7a913920172aab96783792c96",
+      "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
+      "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
+      "warning_limit": 3,
+      "dtb": {
+        "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
+        "reference": "pinned",
+        "sha256": "42728a6f3d48ae35ac6be4b14ea51bc8a323e77baec2ee544827487378f99d37"
+      }
+    },
+    "5.4.289": {
+      "workflow": ".github/workflows/veux-5.4.289-dereference23-resukisu-35157-selfcontained.yml",
+      "blob": "ca6df423b9969823543ff378f26de64bf07c23d0",
+      "baseline_resukisu": "3d1185d878a856ea6435799b436b3d3ec510da76",
+      "baseline_susfs": "04a9d713106191ba98be680bd7ad9547ab1de964",
+      "warning_limit": 3,
       "dtb": {
         "path": "arch/arm64/boot/dts/vendor/xiaomi/veux.dtb",
         "reference": "pinned",

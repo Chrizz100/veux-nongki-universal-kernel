@@ -107,7 +107,11 @@ def resolve(work):
     require(current.get("status") == "compile-package-static-validated", "CURRENT_BUILD is unvalidated")
     require(current.get("device_pass_inferred") is False, "CURRENT_BUILD wrongly asserts device PASS")
     require(set(current.get("targets", {})) == set(COMPONENTS), "CURRENT_BUILD targets mismatch")
-    require(set(current.get("lineages", {})) == set(fleet["lineages"]), "CURRENT_BUILD lineages mismatch")
+    # A lineage that was added to the fleet is not in CURRENT_BUILD before its first full build.
+    built = set(current.get("lineages", {}))
+    require(built and built <= set(fleet["lineages"]), "CURRENT_BUILD lineages mismatch")
+    if built != set(fleet["lineages"]):
+        print("NEW LINEAGES, first full build: " + ", ".join(sorted(set(fleet["lineages"]) - built)), flush=True)
     for label, row in current["lineages"].items():
         require(row.get("targets") == current["targets"], f"inconsistent CURRENT_BUILD lineage {label}")
     work.mkdir(parents=True, exist_ok=False)
@@ -614,6 +618,66 @@ def take_variant(argv):
     return variant, rest
 
 
+# The driver fixes were made for 5.4.274 and run on a phone there. Every lineage has the same vendor source,
+# and the files they change are identical in all of them, so all get the same fixes. Each fix still checks the
+# checksum of every file before and after; a lineage where one differs stops with "source drift".
+FIXED_KERNEL = "5.4.274"
+SHARED_FIXES = (("fixes", {"expected": 0, "apply": 1, "verify_source": 1}),
+                ("rpm", {"expected": 0, "apply": 1, "verify_source": 1, "verify_result": 0}),
+                ("rpm24", {"apply": 1, "verify_source": 1, "verify_composed_source": 1, "verify_result": 0}),
+                ("wakeup", {"expected": 0, "apply": 1, "verify_source": 1, "verify_build": 0, "verify_result": 0}))
+
+
+def install_shared_fixes(device):
+    """Apply and check the 5.4.274 driver fixes on every lineage of the fleet."""
+    import veux_update_engine as engine
+
+    def shared(function, position, name):
+        def wrapped(*args, **kwargs):
+            args = list(args)
+            label = args[position]
+            require(label in engine.config()["lineages"], "unknown lineage: " + str(label))
+            args[position] = FIXED_KERNEL
+            result = function(*args, **kwargs)
+            if name.endswith(".apply") and label != FIXED_KERNEL:
+                print(f"SHARED_FIX {label} {name}=PASS (the {FIXED_KERNEL} fix, same files)", flush=True)
+            return result
+        wrapped.shared_fix = True
+        return wrapped
+    for module_name, functions in SHARED_FIXES:
+        module = getattr(device, module_name)
+        for name, position in functions.items():
+            function = getattr(module, name)
+            if not getattr(function, "shared_fix", False):
+                setattr(module, name, shared(function, position, f"{module_name}.{name}"))
+
+
+def install_fleet_size():
+    """The frozen engine promotes exactly six results; require exactly the lineages of the fleet instead."""
+    import veux_update_engine as engine
+    if getattr(engine.prepare_promotion, "fleet_size", False):
+        return
+    prepare, engine_require = engine.prepare_promotion, engine.require
+
+    def prepare_fleet(bundle, artifacts, output):
+        wanted = sorted(json.loads((Path(bundle) / "targets.json").read_text())["lineages"])
+        found = sorted(json.loads(p.read_text())["kernel"] for p in Path(artifacts).rglob("RESULT.json"))
+        require(len(wanted) == len(set(wanted)) >= 6 and found == wanted,
+                "promotion requires one successful result of every lineage")
+
+        def counted(ok, reason):
+            if reason == "promotion requires exactly six successful results":
+                return   # checked above for the whole fleet
+            engine_require(ok, reason)
+        engine.require = counted
+        try:
+            return prepare(bundle, artifacts, output)
+        finally:
+            engine.require = engine_require
+    prepare_fleet.fleet_size = True
+    engine.prepare_promotion = prepare_fleet
+
+
 def install_promotion_check(device):
     """Promoted (nofgp) results must prove: no fgetpriority in the Image, stock + custom gate passed."""
     import veux_compat_gate as gate
@@ -638,11 +702,13 @@ def run_promote():
 
     Promotion stages the BakaSU snapshot with the same engine function (normalized_resukisu)
     that the build used, so it needs the same compatibility wrapper, or it would stop on a
-    BakaSU that renamed the module feature after all six builds had passed.
+    BakaSU that renamed the module feature after all builds had passed.
     """
     install_git_retry()
     install_bakasu_normalizer()
     import veux_release_device as device
+    install_shared_fixes(device)
+    install_fleet_size()
     install_promotion_check(device)
     sys.argv = ["veux_release_device.py", *sys.argv[1:]]
     return device.main()
@@ -658,6 +724,7 @@ def main():
         device = install_host_hooks()
         install_failure_sources(device)
         variant, rest = take_variant(sys.argv[2:])
+        install_shared_fixes(device)
         install_variant(device, variant)
         sys.argv = ["veux_release_device.py", "worker", *rest]
         return run_worker(device)

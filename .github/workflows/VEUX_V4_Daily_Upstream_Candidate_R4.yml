@@ -61,13 +61,14 @@ jobs:
           from pathlib import Path
 
           current = json.loads(Path('common/contracts/CURRENT_BUILD.json').read_text())
-          expected = ['5.4.274','5.4.292','5.4.293','5.4.300','5.4.301','5.4.302']
+          expected = json.loads(Path('common/update/source-recipes.json').read_text())['lineages']
 
           if current.get('status') != 'compile-package-static-validated':
               raise SystemExit('BLOCKED: CURRENT_BUILD is not validated')
           if current.get('device_pass_inferred') is not False:
               raise SystemExit('BLOCKED: CURRENT_BUILD inferred device PASS')
-          if set(current.get('lineages', {})) != set(expected):
+          # A lineage that was added waits for its first full build.
+          if not current.get('lineages') or not set(current['lineages']) <= set(expected):
               raise SystemExit('BLOCKED: CURRENT_BUILD lineage set changed')
           uapi = current['targets']['resukisu'].get('uapi')
           if not isinstance(uapi, int) or uapi < 5:
@@ -106,7 +107,7 @@ jobs:
           SNAPSHOT_ROOT = ROOT / 'third_party/candidate'
           CONTRACT = ROOT / 'common/contracts/UPSTREAM_CANDIDATE.json'
           COMPONENTS = ('resukisu', 'susfs', 'nomount')
-          LINEAGES = ['5.4.274','5.4.292','5.4.293','5.4.300','5.4.301','5.4.302']
+          LINEAGES = list(json.loads(Path('common/update/source-recipes.json').read_text())['lineages'])
 
           sys.path.insert(0, str(ROOT / 'common/scripts'))
           import veux_update_engine as e
@@ -217,7 +218,7 @@ jobs:
                   'CURRENT_BUILD is not validated')
           require(current.get('device_pass_inferred') is False,
                   'CURRENT_BUILD inferred device PASS')
-          require(set(current.get('lineages', {})) == set(LINEAGES),
+          require(current.get('lineages') and set(current['lineages']) <= set(LINEAGES),
                   'CURRENT_BUILD lineage set mismatch')
           require(set(current.get('targets', {})) == set(COMPONENTS),
                   'CURRENT_BUILD component set mismatch')

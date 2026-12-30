@@ -480,5 +480,60 @@ class BakasuNormalizerTests(unittest.TestCase):
                 engine.normalized_resukisu(self.donor(root, "something_else"), self.ENTRY, Path(root, "stage"))
 
 
+class SharedFixTests(unittest.TestCase):
+    def test_every_lineage_gets_and_must_prove_the_fixes_of_the_tested_kernel(self):
+        import veux_release_device as device
+        saved = {(m, f): getattr(getattr(device, m), f) for m, fs in a.SHARED_FIXES for f in fs}
+        try:
+            wanted = {m: getattr(device, m).expected("5.4.274") for m in ("fixes", "rpm", "wakeup")}
+            a.install_shared_fixes(device)
+            a.install_shared_fixes(device)   # twice changes nothing
+            for label in e.config()["lineages"]:
+                for m, proof in wanted.items():
+                    self.assertTrue(proof)
+                    self.assertEqual(getattr(device, m).expected(label), proof)
+                for m in ("rpm", "rpm24", "wakeup"):
+                    with self.assertRaises(Exception):
+                        getattr(device, m).verify_result(label, {})
+            with self.assertRaises(a.Blocked):
+                device.rpm.expected("5.4.999")
+            with tempfile.TemporaryDirectory() as tmp:
+                other = Path(tmp) / "src/drivers/rpmsg/rpm-smd.c"
+                other.parent.mkdir(parents=True)
+                other.write_text("another driver\n")
+                with self.assertRaisesRegex(Exception, "RPM source drift"):
+                    device.rpm.apply(Path(tmp) / "src", "5.4.289", Path(tmp))
+        finally:
+            for (m, f), function in saved.items():
+                setattr(getattr(device, m), f, function)
+
+
+class NewLineageTests(unittest.TestCase):
+    def test_a_new_or_changed_source_starts_the_weekly_build(self):
+        import veux_upstream_news as news
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, blob in (("5.4.1", "a"), ("5.4.2", "old")):
+                (Path(tmp) / label).mkdir()
+                (Path(tmp) / label / "overlay.json").write_text(json.dumps({"recipe_blob": blob}))
+            recipes = {"5.4.1": {"blob": "a"}, "5.4.2": {"blob": "b"}, "5.4.3": {"blob": "c"}}
+            current = {"lineages": {"5.4.1": {}, "5.4.2": {}}}
+            self.assertEqual(news.waiting(current, recipes, Path(tmp)), ["5.4.2", "5.4.3"])
+        self.assertEqual(news.decide("schedule", [], ["5.4.3"])[0], True)
+        self.assertEqual(news.decide("schedule", [], [])[0], False)
+
+    def test_every_fixed_list_names_the_whole_fleet(self):
+        import veux_khush as khush
+        labels = set(e.config()["lineages"])
+        self.assertEqual(khush.KERNELS, labels)
+        v4 = (e.REPO / ".github/workflows/veux-all-in-one-updater-v4.yml").read_text()
+        images = (e.REPO / ".github/workflows/veux-boot-images.yml").read_text()
+        readme = (e.REPO / "README.md").read_text()
+        for label in labels:
+            for variant in ("nofgp", "fgp"):
+                self.assertEqual(v4.count(f"worker --variant {variant} --kernel {label} "), 1)
+            self.assertIn(f"'{label}'", images)
+            self.assertIn(label, readme)
+
+
 if __name__ == "__main__":
     unittest.main()
