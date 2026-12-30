@@ -34,7 +34,12 @@ def label(kernel, current, validated):
     want = validated.get(kernel)
     if want and (want.get("resukisu"), want.get("uapi"), want.get("susfs")) == (
             c["resukisu"]["version"], c["resukisu"]["uapi"], c["susfs"]["version"]):
-        return "DEVICE PASS"
+        if "nomount" in want and want["nomount"] != c["nomount"]["version"]:
+            return "STATIC BOOT PASS"
+        if "khush" in want and want["khush"] != (khush(current) or {}).get("version"):
+            return "STATIC BOOT PASS"
+        # Say what was on the phone: one variant on one ROM is no proof for the others.
+        return "DEVICE PASS" + (f" ({want['scope']})" if want.get("scope") else "")
     return "STATIC BOOT PASS"
 
 

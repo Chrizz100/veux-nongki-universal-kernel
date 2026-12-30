@@ -79,13 +79,15 @@ All six current builds (component versions above), with **KHush** built in — p
 * Configuration check against the stock Android 13 ROM and the Android 16 custom ROM kernel (OPEN: known gap, see `common/compat/exceptions.json`; no boot test)
 <!-- /veux:auto -->
 
-All six are therefore **STATIC BOOT PASS**. **Real-device validation is still pending for every current build.**
+**STATIC BOOT PASS** in the table means: not started on a phone yet. The table names a **DEVICE PASS** only for exactly the component versions, the variant and the ROM that were on the phone.
 
 A **STATIC BOOT PASS** is not the same as a **DEVICE PASS**. Static validation verifies the generated boot image structure and the known VEUX Android 13 boot layout. A DEVICE PASS requires the kernel to be flashed and successfully booted on real VEUX hardware.
 
-### Historical device validation
+### Device validation
 
-An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before KHush — was flashed and booted on real VEUX hardware and is recorded in `DEVICE_VALIDATED.json`. It predates the current component set, so it does **not** carry over as a device validation of the current builds.
+**5.4.274 `fgetPriority`** (BakaSU 35354 / SUSFS 2.4.0 / NoMount 24 / KHush 0.2-beta.4) runs on a real VEUX with stock Global `V816.0.12.0.TKCMIXM` (30 December 2026, installed with the AnyKernel3 ZIP, checksum read back on the phone). Not tested there: mobile network. Custom ROMs, PEUX and the other five kernels have not been booted on a phone yet.
+
+An earlier **5.4.274** build — **BakaSU 35157 / UAPI 4 / SUSFS 2.3.0**, before KHush — was flashed and booted on real VEUX hardware as well. It predates the current component set.
 
 ## Installation
 

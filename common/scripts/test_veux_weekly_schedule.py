@@ -91,6 +91,12 @@ class ReadmeLabelTests(unittest.TestCase):
         self.assertEqual(labels.label("5.4.274", current_build(), validated), "DEVICE PASS")
         self.assertEqual(labels.label("5.4.292", current_build(), validated), "STATIC BOOT PASS")
 
+    def test_device_pass_names_its_scope_and_ends_with_the_other_components(self):
+        row = {"resukisu": 35203, "uapi": 5, "susfs": "2.3.0", "scope": "fgetPriority, stock"}
+        self.assertEqual(labels.label("5.4.274", current_build(), {"5.4.274": row}), "DEVICE PASS (fgetPriority, stock)")
+        for other in ({"nomount": "x"}, {"khush": "x"}):
+            self.assertEqual(labels.label("5.4.274", current_build(), {"5.4.274": dict(row, **other)}), "STATIC BOOT PASS")
+
     def test_an_unvalidated_build_status_is_not_called_a_pass(self):
         self.assertEqual(labels.label("5.4.274", current_build("compile-only"), {}), "NOT VALIDATED")
 

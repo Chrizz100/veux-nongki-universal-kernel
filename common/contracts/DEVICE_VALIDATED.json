@@ -1,8 +1,15 @@
 {
   "5.4.274": {
-    "resukisu": 35157,
-    "uapi": 4,
-    "susfs": "2.3.0",
-    "note": "Real VEUX hardware: flashed and booted (README, 'Validation status'). Add or change an entry only after a real flash and boot of exactly this combination."
+    "resukisu": "35354",
+    "uapi": 7,
+    "susfs": "2.4.0",
+    "nomount": "24",
+    "khush": "0.2-beta.4",
+    "scope": "fgetPriority, stock Global",
+    "image_sha256": "412ef02d9392096dc9b818ad44ba842c4dfa1f5299185472274dd5f394ba79ff",
+    "date": "2026-12-30",
+    "rom": "stock Global V816.0.12.0.TKCMIXM, Android 13",
+    "build_run": "52710933229",
+    "note": "veux hardware, installed with the AnyKernel3 zip. The checksum of the kernel in the active boot partition was read back on the phone and equals image_sha256; up 71 minutes, sys.boot_completed=1, no BUG/Oops/CFI/WARNING in dmesg, no crash record in pstore. The owner reports that everything he could try works. Not tested: mobile network (no SIM). Add or change an entry only after a real flash and boot of exactly this combination."
   }
 }
