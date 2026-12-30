@@ -17,6 +17,8 @@ from pathlib import Path
 REGION = re.compile(r"(<!-- veux:auto (?P<name>[a-z-]+) -->\n)(?P<body>.*?)(<!-- /veux:auto -->)", re.S)
 REGIONS = ("platform", "table", "checks")
 STATIC_OK = "compile-package-static-validated"
+TEST_VERSION = "TEST VERSION – never started on a phone (STATIC BOOT PASS)"
+OLDER_PASS = "STATIC BOOT PASS – an earlier build of this kernel runs on a phone"
 REPO = Path(__file__).resolve().parents[2]
 KHUSH_PAYLOAD = REPO / "common/khush/payload"
 FGP_PIN = REPO / "common/fgetpriority/payload/PIN.txt"
@@ -35,12 +37,12 @@ def label(kernel, current, validated):
     if want and (want.get("resukisu"), want.get("uapi"), want.get("susfs")) == (
             c["resukisu"]["version"], c["resukisu"]["uapi"], c["susfs"]["version"]):
         if "nomount" in want and want["nomount"] != c["nomount"]["version"]:
-            return "STATIC BOOT PASS"
+            return OLDER_PASS
         if "khush" in want and want["khush"] != (khush(current) or {}).get("version"):
-            return "STATIC BOOT PASS"
+            return OLDER_PASS
         # Say what was on the phone: one variant on one ROM is no proof for the others.
         return "DEVICE PASS" + (f" ({want['scope']})" if want.get("scope") else "")
-    return "STATIC BOOT PASS"
+    return OLDER_PASS if want else TEST_VERSION
 
 
 def resukisu_text(c):

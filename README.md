@@ -2,6 +2,18 @@
 
 Custom 5.4 kernel builds for **Xiaomi / POCO `veux` (SM6375)** with **BakaSU**, **SUSFS**, **KHush** and **AnyKernel3** packaging.
 
+> ## ⚠️ Only 5.4.274 has been tested on a real phone
+>
+> |Kernel|Status|
+> |-|-|
+> |**5.4.274** `fgetPriority`|✅ **Tested** on a real `veux` with stock Global `V816.0.12.0.TKCMIXM` (Android 13), 30 December 2026. Mobile network not tested|
+> |**5.4.274** `Nofgetpriority`|🧪 Test version, this variant has not been started on a phone|
+> |**5.4.292, 5.4.293, 5.4.300, 5.4.301, 5.4.302**|🧪 **Test versions, never started on a phone**|
+> |Any kernel on a **custom ROM** or on **`peux`**|🧪 Not tested on a phone|
+>
+> Test versions passed every check that works without a phone (build, configuration, drivers, start in an emulator). That is **no proof** that they start on yours. Flash them only if you have an unlocked bootloader, a backup of your data, your original `boot.img` and a PC with `fastboot`.
+> If you try one, please open an issue and say which kernel, variant and ROM it was and whether it started.
+
 ## Features
 
 Each build integrates:
@@ -17,10 +29,10 @@ Artifact names follow `VEUX_<kernel>-BakaSU<v>-SUSFS<v>-NoMount<v>-KHush<v>-fget
 
 ## Supported platform
 
-The currently validated target platform is:
+The target platform is:
 
 * **Device:** Xiaomi / POCO `veux` (SM6375)
-* **Android:** **Android 13**
+* **Android:** **Android 13** on stock; the ZIP also accepts custom ROMs with Android 13–17 (not tested on a phone)
 * **ROM / vendor base:** **Xiaomi / POCO stock ROM / stock vendor**
 <!-- veux:auto platform -->
 * **BakaSU:** **35353** / `591cb528`
@@ -32,8 +44,7 @@ The currently validated target platform is:
 <!-- /veux:auto -->
 * **Module-load-filter:** excluded
 
-> **Important:** These kernels are validated for the Android 13 stock-vendor environment used by this project.
-> Android 11, Android 12 and Android 14 are currently **untested and unsupported** unless a build is explicitly validated for that platform.
+> **Important:** Android 12 and older are **not supported**; the ZIP refuses them.
 
 ## Stock kernel vs. stock-vendor compatibility
 
@@ -43,7 +54,7 @@ These builds must not all be described as Xiaomi stock kernels.
 * **5.4.292, 5.4.293, 5.4.300, 5.4.301 and 5.4.302** are newer VEUX-compatible Linux 5.4 lineages / stable ports.
 * All six are built from the **same vendor source** (dereference23 `20240619`) and the same Clang; they differ in the official Linux 5.4 updates on top.
 * The newer kernel versions were **not released by Xiaomi as official VEUX stock kernels**.
-* They are built and validated to remain compatible with the **VEUX Android 13 stock ROM / stock vendor environment**.
+* They are built to remain compatible with the **VEUX Android 13 stock ROM / stock vendor environment**; that was checked without a phone only.
 
 Kernel version alone is therefore not a compatibility guarantee.
 
@@ -52,12 +63,12 @@ Kernel version alone is therefore not a compatibility guarantee.
 <!-- veux:auto table -->
 |Kernel|BakaSU|UAPI|SUSFS|NoMount|KHush|Variants|Target|Config check|Validation|
 |-|-|-:|-:|-:|-|-|-|-|-|
-|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
-|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
-|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
-|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
-|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
-|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS**|
+|**5.4.274**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**STATIC BOOT PASS – an earlier build of this kernel runs on a phone**|
+|**5.4.292**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
+|**5.4.293**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
+|**5.4.300**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
+|**5.4.301**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
+|**5.4.302**|35353 / `591cb528`|7|2.4.0|24|`47505c6b`|fgetPriority `a019fca` / Nofgetpriority|Android 13 stock; custom ROMs 13–17 (untested)|–|**TEST VERSION – never started on a phone (STATIC BOOT PASS)**|
 <!-- /veux:auto -->
 
 ## Validation status
@@ -79,7 +90,7 @@ All six current builds (component versions above), with **KHush** built in — p
 * Configuration check against the stock Android 13 ROM and the Android 16 custom ROM kernel (OPEN: known gap, see `common/compat/exceptions.json`; no boot test)
 <!-- /veux:auto -->
 
-**STATIC BOOT PASS** in the table means: not started on a phone yet. The table names a **DEVICE PASS** only for exactly the component versions, the variant and the ROM that were on the phone.
+**TEST VERSION** in the table means: never started on a phone. The table names a **DEVICE PASS** only for exactly the component versions, the variant and the ROM that were on the phone; the result of an earlier build does not carry over to a newer one.
 
 A **STATIC BOOT PASS** is not the same as a **DEVICE PASS**. Static validation verifies the generated boot image structure and the known VEUX Android 13 boot layout. A DEVICE PASS requires the kernel to be flashed and successfully booted on real VEUX hardware.
 
