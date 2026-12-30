@@ -47,10 +47,10 @@
       "version": "35354"
     },
     "susfs": {
-      "ahead": 2,
+      "ahead": 4,
       "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
       "changed": true,
-      "commit": "ff673efb2a5b76ac6ee936d0f426ff94d85580a8",
+      "commit": "99c1d7bbc2464dd6744e337ab783f33caabd1763",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
@@ -154,7 +154,7 @@
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "7137ce402cded1c1fe795f627c3896b9d9e1496d",
+  "repository_sha": "ae06589172bbe5ca3c669562e6686561dddd4077",
   "review_reasons": [],
   "review_required": false,
   "schema": 1,
