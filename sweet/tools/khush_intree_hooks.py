@@ -6,7 +6,7 @@
 #
 # Env KHUSH_PRIO=1 inserts the getpriority/setpriority + ioprio hooks
 # (replacement for fgetpriority). KHUSH_PRIO=0 omits them (leaner variant).
-import os, sys
+import os, re, sys
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else "."
 PRIO = os.environ.get("KHUSH_PRIO", "1") == "1"
@@ -19,6 +19,20 @@ def add(rel, anchor, repl, count=1, needs_prio=False):
     PATCHES.append((rel, anchor, repl, count, needs_prio))
 
 INC = "#include <linux/khush.h>\n"
+
+# KHush v0.2 added the fd as first argument of khush_writev_should_suppress().
+# Follow whatever the copied header declares, so both versions build.
+def writev_args():
+    path = os.path.join(ROOT, "include/linux/khush.h")
+    with open(path, "r") as f:
+        decls = re.findall(r"khush_writev_should_suppress\(([^)]*)\)", f.read())
+    counts = {d.count(",") + 1 for d in decls}
+    if counts == {3}:
+        return "fd, vec, vlen"
+    if counts == {2}:
+        return "vec, vlen"
+    print(f"[FAIL] {path}: unknown khush_writev_should_suppress() signature: {decls}")
+    sys.exit(1)
 
 # ---- block/ioprio.c (prio variant only) ----
 add("block/ioprio.c", "#include <linux/syscalls.h>\n",
@@ -187,7 +201,7 @@ add("fs/read_write.c",
     "\t\t\t unsigned long vlen, rwf_t flags)\n{\n\tstruct fd f = fdget_pos(fd);\n",
     "\t\t\t unsigned long vlen, rwf_t flags)\n{\n"
     "#ifdef CONFIG_KHUSH\n"
-    "\tlong khush_ret = khush_writev_should_suppress(vec, vlen);\n"
+    "\tlong khush_ret = khush_writev_should_suppress(" + writev_args() + ");\n"
     "\tif (khush_ret > 0)\n"
     "\t\treturn khush_ret;\n"
     "#endif\n"

@@ -603,6 +603,9 @@ jobs:
           mkdir -p drivers/khush
           cp -r ../khush/core ../khush/patches/Kconfig ../khush/patches/Makefile \
                 ../khush/patches/khush_intree.c drivers/khush/
+          # clang ruft fuer __atomic_* sonst Hilfsfunktionen aus libgcc auf
+          # (__aarch64_ldadd4_acq_rel ...), die es im Kernel nicht gibt
+          printf '\nccflags-y += $(call cc-option,-mno-outline-atomics)\n' >> drivers/khush/Makefile
           # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
           grep -q 'drivers/khush/Kconfig' drivers/Kconfig \
             || sed -i '/^endmenu/i source "drivers/khush/Kconfig"' drivers/Kconfig
