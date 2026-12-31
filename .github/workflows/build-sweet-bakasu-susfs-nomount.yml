@@ -74,6 +74,7 @@ jobs:
             sweet/migt
             sweet/ufs-feature
             sweet/mi-memory
+            sweet/tools
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -184,6 +185,19 @@ jobs:
           git commit -qm "drivers: MILLET/RTMM/MI_RECLAIM/MIGT/UFS-Feature einbinden"
 
       # ---------------------------------------------------------------
+      - name: Strukturen wie im Stock-Kernel aufbauen (Vendor-Module)
+        working-directory: kernel
+        run: |
+          set -e
+          # Die Vendor-Module (Audio, WLAN, Fingerabdruck) sind gegen Xiaomis
+          # Android-13-Kernel gebaut. Dort hat task_struct u.a. zwei Felder mehr
+          # als in sweet-r-oss. Felder per genksyms-CRC gegen das originale
+          # boot.img bestimmt, siehe sweet/patches/README.md (0009).
+          git apply --whitespace=nowarn ../repo/sweet/patches/0009-stock-struktur-aufbau.patch
+          git add -A
+          git commit -qm "Strukturen wie im Stock-Kernel (Android 13) aufbauen"
+
+      # ---------------------------------------------------------------
       - name: mi-memory einbinden (DRAM-Groesse + UFS-Vendor/Health-Sysfs)
         working-directory: kernel
         run: |
@@ -275,6 +289,12 @@ jobs:
           git clone --depth=1 "$BACKPORT_REPO" ../backports
           cp ../backports/Patches/backport_patches.sh .
           bash backport_patches.sh
+          # seccomp.filter_count liegt in einer 4-Byte-Luecke, die im Stock-Kernel
+          # leer ist: der Aufbau bleibt gleich. Nur vor genksyms verbergen, sonst
+          # weichen die CRCs ab und struktur_pruefen.py schlaegt falsch an.
+          if ! grep -B1 'atomic_t filter_count;' include/linux/seccomp.h | grep -q __GENKSYMS__; then
+            sed -i 's/^[[:space:]]*atomic_t filter_count;$/#ifndef __GENKSYMS__\n&\n#endif/' include/linux/seccomp.h
+          fi
 
       # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
@@ -354,6 +374,10 @@ jobs:
           make "${MAKE_ARGS[@]}" "$DEFCONFIG"
           make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
+          # Strukturen muessen zu den Vendor-Modulen der Stock-Firmware passen
+          if [ "${{ inputs.do_upstream }}" = "true" ]; then
+            python3 -I ../repo/sweet/tools/struktur_pruefen.py out/Module.symvers ../repo/sweet/tools/stock_crc.txt
+          fi
 
       # ---------------------------------------------------------------
       - name: AnyKernel3-Zip packen

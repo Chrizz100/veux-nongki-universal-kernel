@@ -28,7 +28,7 @@ index 766a635e0..7a4bd4088 100644
  obj-$(CONFIG_ANDROID_LOW_MEMORY_KILLER)	+= lowmemorykiller.o
 +obj-$(CONFIG_MIGT)			+= migt.o
 diff --git a/include/linux/sched.h b/include/linux/sched.h
-index 24f919108..5d04555a8 100644
+index 24f919108..94f8821bb 100644
 --- a/include/linux/sched.h
 +++ b/include/linux/sched.h
 @@ -739,6 +739,18 @@ struct wake_q_node {
@@ -50,17 +50,24 @@ index 24f919108..5d04555a8 100644
  struct task_struct {
  #ifdef CONFIG_THREAD_INFO_IN_TASK
  	/*
-@@ -823,6 +835,9 @@ struct task_struct {
- 	int				nr_cpus_allowed;
- 	cpumask_t			cpus_allowed;
- 	cpumask_t			cpus_requested;
+@@ -1383,6 +1395,16 @@ struct task_struct {
+ 	 *
+ 	 * Do not put anything below here!
+ 	 */
 +#ifdef CONFIG_MIGT
++#ifndef __GENKSYMS__
++	/*
++	 * Gibt es im Stock-Kernel nicht. Steht deshalb hinter allen Stock-Feldern
++	 * (arm64: thread_struct hat feste Groesse), sonst lesen die Vendor-Module
++	 * (WLAN, Audio, Fingerabdruck) alle Felder dahinter an falscher Stelle.
++	 */
 +	struct migt_task_info		migt;
 +#endif
++#endif
+ };
  
- #ifdef CONFIG_PREEMPT_RCU
- 	int				rcu_read_lock_nesting;
-@@ -2003,4 +2018,12 @@ static inline void set_wake_up_idle(bool enabled)
+ static inline struct pid *task_pid(struct task_struct *task)
+@@ -2003,4 +2025,12 @@ static inline void set_wake_up_idle(bool enabled)
  		current->flags &= ~PF_WAKE_UP_IDLE;
  }
  

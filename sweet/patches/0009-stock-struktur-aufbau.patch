@@ -1,0 +1,72 @@
+diff --git a/include/linux/bio-crypt-ctx.h b/include/linux/bio-crypt-ctx.h
+index 45d331bcc..1b37af569 100644
+--- a/include/linux/bio-crypt-ctx.h
++++ b/include/linux/bio-crypt-ctx.h
+@@ -106,6 +106,7 @@ struct bio_crypt_ctx {
+ 	 * with keyslot.
+ 	 */
+ 	struct keyslot_manager		*bc_ksm;
++	bool is_ext4;	/* Stock (Android 13) */
+ };
+ 
+ int bio_crypt_ctx_init(void);
+diff --git a/include/linux/delayacct.h b/include/linux/delayacct.h
+index 577d1b25f..798575b3e 100644
+--- a/include/linux/delayacct.h
++++ b/include/linux/delayacct.h
+@@ -63,6 +63,14 @@ struct task_delay_info {
+ 
+ 	u32 freepages_count;	/* total count of memory reclaim */
+ 	u32 thrashing_count;	/* total count of thrash waits */
++
++	/* Stock (Android 13) */
++	u64 binder_start;
++	u64 binder_delay;
++	u32 binder_count;
++
++	u64 mem_sp_start;
++	u64 mem_sp_delay;
+ };
+ #endif
+ 
+diff --git a/include/linux/sched.h b/include/linux/sched.h
+index 94f8821bb..9645fb27d 100644
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -1287,6 +1287,9 @@ struct task_struct {
+ 	u64				default_timer_slack_ns;
+ 	unsigned int top_app;
+ 	unsigned int woken_by_top_app;
++	/* Stock (Android 13): CONFIG_PERF_CRITICAL_RT_TASK, CONFIG_SF_BINDER */
++	unsigned int critical_rt_task;
++	unsigned int sf_binder_task;
+ 
+ #ifdef CONFIG_KASAN
+ 	unsigned int			kasan_depth;
+diff --git a/include/net/netns/ipv4.h b/include/net/netns/ipv4.h
+index e268c970e..316f511c0 100644
+--- a/include/net/netns/ipv4.h
++++ b/include/net/netns/ipv4.h
+@@ -128,6 +128,7 @@ struct netns_ipv4 {
+ 	int sysctl_tcp_sack;
+ 	int sysctl_tcp_window_scaling;
+ 	int sysctl_tcp_timestamps;
++	int sysctl_tcp_default_init_rwnd;	/* Stock (Android 13) */
+ 	struct inet_timewait_death_row tcp_death_row;
+ 	int sysctl_max_syn_backlog;
+ 
+diff --git a/include/net/sock.h b/include/net/sock.h
+index e2341e414..143759321 100644
+--- a/include/net/sock.h
++++ b/include/net/sock.h
+@@ -455,7 +455,9 @@ struct sock {
+ 	u32			sk_ack_backlog;
+ 	u32			sk_max_ack_backlog;
+ 	kuid_t			sk_uid;
+-	pid_t			pid_num;
++#ifndef __GENKSYMS__
++	pid_t			pid_num;	/* fehlt im Stock-Kernel, liegt dort in einer Luecke */
++#endif
+ 	struct pid		*sk_peer_pid;
+ 	const struct cred	*sk_peer_cred;
+ 	long			sk_rcvtimeo;

@@ -48,3 +48,21 @@ Verwendungen, nicht an den Definitionen. Der unveraenderte Tree hat denselben Fe
   an `relocation truncated ... against .bss.rtic` (SELinux/RTIC), lld nicht.
 - `CC` explizit auf Proton-clang setzen; Host-Tools mit `HOSTCC=gcc HOSTCFLAGS=-fcommon`.
 - Nicht getestet: BakaSU, SUSFS, NoMount, defconfig-Zusaetze, Boot auf dem Geraet.
+
+## 0009-stock-struktur-aufbau.patch (und 0005): Aufbau der Strukturen
+
+Die Vendor-Module werden trotz abweichender CRCs geladen. Das geht nur gut, wenn die
+Strukturen gleich aufgebaut sind. Das war bis Dezember 2026 nicht der Fall:
+
+- `0005-migt-hooks.patch` legte `struct migt_task_info` mitten in `task_struct`. Alle
+  Felder dahinter (z.B. `pid`, `comm`) lagen 16 Byte weiter hinten als im Stock-Kernel.
+  Jetzt steht das Feld ganz am Ende.
+- Xiaomis Android-13-Kernel hat Felder, die in `sweet-r-oss` fehlen: `critical_rt_task` und
+  `sf_binder_task` (`task_struct`), `sysctl_tcp_default_init_rwnd` (`netns_ipv4`),
+  Binder-/Speicherzeiten (`task_delay_info`), `is_ext4` (`bio_crypt_ctx`). Die Felder sind
+  nur angelegt, sie werden nicht benutzt.
+
+Beleg: genksyms-CRCs aus dem originalen boot.img (V14.0.9.0.TKFMIXM; Indien V14.0.1.0 ist
+gleich). `sweet/tools/struktur_pruefen.py` vergleicht sie bei jedem Bau. Uebrig bleiben nur
+Unterschiede in Block-, BPF- und fscrypt-Strukturen; Audio, WLAN und Fingerabdruck benutzen
+sie nur als Zeiger.
