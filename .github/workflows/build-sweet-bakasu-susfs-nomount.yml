@@ -24,6 +24,35 @@ on:
         description: "Kernel auf 4.14.190 upstreamen"
         type: boolean
         default: true
+      minimal:
+        description: "Nur Stockquelle sweet-r-oss + defconfig (ohne Upstream/BakaSU/SUSFS/NoMount/MIUI-Extras) - Diagnose"
+        type: boolean
+        default: false
+      linker:
+        description: "Linker: bfd = GNU ld (wie Stock-Kernel), lld = LLVM ld.lld"
+        type: choice
+        options: [bfd, lld]
+        default: bfd
+      with_mi_memory:
+        description: "mi-memory (DRAM/UFS-Sysfs) einbauen"
+        type: boolean
+        default: true
+      with_backports:
+        description: "Kernel-API-Backports fuer BakaSU (cyberc3dr) anwenden"
+        type: boolean
+        default: true
+      with_fgetpriority:
+        description: "fgetpriority (aerath-stuff, in-tree) einbauen - getpriority/setpriority/ioprio-Hiding"
+        type: boolean
+        default: true
+      with_khush:
+        description: "KHush (RabehX, in-tree) einbauen - Binder+VFS App-/Ordner-Hiding. Bei 'beides an' laeuft KHush ohne eigenen prio-Hook (fgetpriority uebernimmt das)"
+        type: boolean
+        default: false
+      stock_boot_url:
+        description: "Optional: eigener Link zu boot.img oder ROM-Zip (leer = offizielles MIUI V14.0.9.0.TKFEUXM)"
+        required: false
+        default: ""
 
 env:
   # --- Quellen ---
@@ -45,6 +74,19 @@ env:
   NOMOUNT_REPO: https://github.com/maxsteeel/nomount.git
   # AnyKernel3 zum Verpacken
   AK3_REPO: https://github.com/osm0sis/AnyKernel3.git
+  # Variantenkennung fuer Dateinamen (Bootloop-Eingrenzung)
+  VARIANT: ${{ inputs.minimal && 'minimal' || 'voll' }}_ld-${{ inputs.linker || 'bfd' }}_mm-${{ inputs.with_mi_memory && 'an' || 'aus' }}_bp-${{ inputs.with_backports && 'an' || 'aus' }}_fgp-${{ inputs.with_fgetpriority && 'an' || 'aus' }}_kh-${{ inputs.with_khush && 'an' || 'aus' }}
+  # --- Stock-boot.img als Vorlage fuer das fertige boot.img ---
+  # Offizielles Recovery-ROM der Geraete-Firmware (sweet_eea, MIUI 14.0.9).
+  # Es wird nur boot.img per HTTP-Range aus dem Zip geholt (CRC wird geprueft).
+  STOCK_ROM_VERSION: V14.0.9.0.TKFEUXM
+  STOCK_ROM_FILE: miui_SWEETEEAGlobal_V14.0.9.0.TKFEUXM_79417d5d99_13.0.zip
+  STOCK_ROM_HOSTS: "bigota.d.miui.com cdnorg.d.miui.com bn.d.miui.com hugeota.d.miui.com"
+  # Build-Stempel des Stock-Kernels dieser Firmware (wie auf dem Geraet: uname -v)
+  STOCK_KERNEL_STAMP: "Tue Nov 21 06:37:52 UTC 2023"
+  # magiskboot (x86_64) aus der offiziellen Magisk-APK, gepinnt per SHA256
+  MAGISK_VERSION: v30.7
+  MAGISK_APK_SHA256: e0d32d2123532860f97123d927b1bb86c4e08e6fd8a48bfc6b5bee0afae9ebd5
 
 jobs:
   build:
@@ -59,7 +101,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison flex libssl-dev libelf-dev build-essential \
-            device-tree-compiler cpio lz4 zip git ccache python3 lld
+            device-tree-compiler cpio lz4 zip git ccache python3 lld \
+            binutils-aarch64-linux-gnu binutils-arm-linux-gnueabi
 
       # ---------------------------------------------------------------
       - name: Build-Repo auschecken (Patches)
@@ -75,6 +118,7 @@ jobs:
             sweet/ufs-feature
             sweet/mi-memory
             sweet/tools
+            sweet/mi-log
 
       # ---------------------------------------------------------------
       - name: Kernelquelle holen (sweet-r-oss, gepinnt)
@@ -89,8 +133,170 @@ jobs:
           head -5 Makefile
 
       # ---------------------------------------------------------------
+      - name: SELinux RTM_GETNEIGH sperren (Native-Root/Netlink-Leck schliessen)
+        working-directory: kernel
+        run: |
+          # untrusted_app darf RTM_GETNEIGH/GETNEIGHTBL (Nachbar-/ARP-Tabelle)
+          # nicht lesen. Stock sweet-r-oss laesst beide als NLMSG_READ zu -> Duck
+          # "AF_NETLINK Neighbor Leak" bzw. nativer Root-Kernel-Check (Bank-App).
+          # Fix: auf NLMSG_WRITE mappen. untrusted_app hat kein nlmsg_write ->
+          # verweigert (Wirkung wie veux/GKI); netd/System haben write -> unveraendert.
+          F=security/selinux/nlmsgtab.c
+          sed -i '/{ RTM_GETNEIGH,/ s/NLMSG_READ/NLMSG_WRITE/' "$F"
+          sed -i '/{ RTM_GETNEIGHTBL,/ s/NLMSG_READ/NLMSG_WRITE/' "$F"
+          echo "--- nlmsgtab RTM_GETNEIGH{,TBL} jetzt:"
+          grep -nE "RTM_GETNEIGH,|RTM_GETNEIGHTBL," "$F"
+          grep -qE "RTM_GETNEIGH,[[:space:]]+NETLINK_ROUTE_SOCKET__NLMSG_WRITE" "$F" \
+            || { echo "FEHLER: RTM_GETNEIGH-Patch nicht angewendet"; exit 1; }
+          grep -qE "RTM_GETNEIGHTBL,[[:space:]]+NETLINK_ROUTE_SOCKET__NLMSG_WRITE" "$F" \
+            || { echo "FEHLER: RTM_GETNEIGHTBL-Patch nicht angewendet"; exit 1; }
+          git add -A && git commit -qm "selinux: deny RTM_GETNEIGH{,TBL} for unprivileged apps"
+
+      # ---------------------------------------------------------------
+      - name: Linkerskript-Fix .bss.rtic (Sofort-Neustart-Ursache)
+        working-directory: kernel
+        run: |
+          set -e
+          # sweet-r-oss legt .bss.rtic (selinux_enforcing_boot) per Linkerskript
+          # HINTER _end. Abgebildet wird beim Start nur _text.._end -> erster
+          # Zugriff (enforcing_setup, Cmdline) stuerzt vor der Konsole ab:
+          # Mi-Logo 1-2 s, Neustart. GNU ld bricht mit "relocation truncated"
+          # ab, LLD linkt es stillschweigend. RTIC (Qualcomm-Hypervisor-Schutz)
+          # nutzt der Kernel hier nicht -> Variablen in die normale .bss,
+          # Start/End-Symbole bleiben (leer, innerhalb des Images) definiert.
+          python3 -I - <<'PY'
+          import re
+          p = "include/linux/init.h"
+          s = open(p).read()
+          alt = '#define __rticdata  __attribute__((section(".bss.rtic")))'
+          assert s.count(alt) == 1, "init.h: __rticdata nicht gefunden"
+          s = s.replace(alt, "/* sweet: .bss.rtic lag hinter _end -> normale .bss */\n#define __rticdata")
+          open(p, "w").write(s)
+
+          p = "arch/arm64/kernel/vmlinux.lds.S"
+          s = open(p).read()
+          blk = "\t.bss : {\t\t\t/* bss segment\t\t*/\n         RTIC_BSS\n\t}\n"
+          assert s.count(blk) == 1, "vmlinux.lds.S: RTIC-Block nicht gefunden"
+          s = s.replace(blk, "")
+          end = "\t__pecoff_data_size = ABSOLUTE(. - __initdata_begin);\n\t_end = .;\n"
+          assert s.count(end) == 1, "vmlinux.lds.S: _end nicht gefunden"
+          s = s.replace(end, "\tVMLINUX_SYMBOL(__bss_rtic_start) = .;\n\tVMLINUX_SYMBOL(__bss_rtic_end) = .;\n" + end)
+          open(p, "w").write(s)
+          PY
+          git diff --stat
+          echo "Nutzer von __rticdata/.bss.rtic:"; git grep -n "__rticdata\|bss\.rtic" || true
+          git add -A
+          git commit -qm "arm64: .bss.rtic nicht hinter _end (Sofort-Neustart beim Booten)"
+
+      # ---------------------------------------------------------------
+      - name: Android-13-Fix BPF-uapi + Vendor-Module (Bootloop netbpfload-failed)
+        working-directory: kernel
+        run: |
+          set -e
+          # Belegt per pstore (Kernel bootete 10 s, dann init-Neustart
+          # "netbpfload-failed"): Xiaomi hat BPF_GET_COMM_HASH MITTEN in
+          # enum bpf_cmd eingefuegt -> ab Nr. 10 alle Befehle um 1 verschoben,
+          # BPF_MAP_GET_NEXT_ID landet bei BPF_PROG_GET_NEXT_ID. NetBpfLoad
+          # erkennt genau diesen "Xiaomi 4.14.180 uapi bug" und bricht unter
+          # Android T+ ab. Fix: Upstream-Nummern wiederherstellen, Xiaomi-
+          # Befehl bekommt eine eigene, kollisionsfreie Nummer.
+          #
+          # Zweiter Befund im selben Log: alle Vendor-Module (wlan, Audio,
+          # Fingerabdruck fpc1540 ...) scheitern an "disagrees about version
+          # of symbol module_layout" - sie sind gegen Xiaomis unveroeffent-
+          # lichten T-Kernel gebaut. CRC-Abweichung nur noch warnen, nicht
+          # ablehnen (sonst kein WLAN/Ton/Fingerabdruck).
+          python3 -I - <<'PY'
+          p = "include/uapi/linux/bpf.h"
+          s = open(p).read()
+          alt = "\tBPF_PROG_DETACH,\n\tBPF_GET_COMM_HASH,\n\tBPF_PROG_TEST_RUN,\n"
+          assert s.count(alt) == 1, "bpf.h: Xiaomi-Reihenfolge nicht gefunden"
+          s = s.replace(alt, "\tBPF_PROG_DETACH,\n\tBPF_PROG_TEST_RUN,\n")
+          end = "\tBPF_OBJ_GET_INFO_BY_FD,\n};"
+          assert s.count(end) == 1, "bpf.h: Ende von enum bpf_cmd nicht gefunden"
+          s = s.replace(end, "\tBPF_OBJ_GET_INFO_BY_FD,\n"
+                        "\t/* Xiaomi: war zwischen DETACH und TEST_RUN und hat die\n"
+                        "\t * Upstream-Nummern verschoben (NetBpfLoad: netbpfload-failed) */\n"
+                        "\tBPF_GET_COMM_HASH = 0x1000,\n};")
+          # Gleicher Fehler bei den Helfer-IDs: FN(get_comm_hash_from_sk) steht
+          # hinter get_socket_uid (47) -> set_hash, setsockopt, skb_adjust_room,
+          # redirect_map ... sind um 1 verschoben; Androids Netzwerk-BPF-Programme
+          # rufen dann falsche Helfer auf und werden vom Verifier abgelehnt
+          # (NetBpfLoad: CRITICAL FAILURE). Xiaomi-Helfer ans Ende der Liste.
+          alt = "\tFN(get_socket_uid),\t\t\\\n\tFN(get_comm_hash_from_sk),\t\\\n"
+          assert s.count(alt) == 1, "bpf.h: get_comm_hash_from_sk-Position nicht gefunden"
+          s = s.replace(alt, "\tFN(get_socket_uid),\t\t\\\n")
+          end = "\tFN(sock_map_update),\t\t\\\n\n"
+          assert s.count(end) == 1, "bpf.h: Ende von __BPF_FUNC_MAPPER nicht gefunden"
+          s = s.replace(end, "\tFN(sock_map_update),\t\t\\\n\tFN(get_comm_hash_from_sk),\t\\\n\n")
+          open(p, "w").write(s)
+
+          p = "kernel/module.c"
+          s = open(p).read()
+          alt = ('bad_version:\n\tpr_warn("%s: disagrees about version of symbol %s\\n",\n'
+                 '\t       info->name, symname);\n\treturn 0;\n}')
+          assert s.count(alt) == 1, "module.c: bad_version nicht gefunden"
+          s = s.replace(alt, 'bad_version:\n'
+                             '\t/* sweet: Vendor-Module stammen aus Xiaomis T-Kernel -> laden;\n'
+                             '\t * Einzelmeldung nur noch als Debug, einmal als Warnung. */\n'
+                             '\tpr_debug("%s: disagrees about version of symbol %s (geladen)\\n",\n'
+                             '\t       info->name, symname);\n'
+                             '\tpr_warn_once("sweet: Vendor-Module mit abweichenden Symbol-CRCs werden geladen (z.B. %s/%s)\\n",\n'
+                             '\t\t     info->name, symname);\n'
+                             '\treturn 1;\n}')
+          open(p, "w").write(s)
+
+          # bpffs-Dateien bekommen sonst nur das generische Label fs_bpf ->
+          # network_stack darf die Tethering-Maps nicht lesen (avc: denied
+          # read write ... map_offload_tether_*). Backport von upstream
+          # "selinux: allow per-file labeling for bpffs" (Linux 4.20).
+          p = "security/selinux/hooks.c"
+          s = open(p).read()
+          alt = '\t    !strcmp(sb->s_type->name, "pstore") ||\n\t    !strcmp(sb->s_type->name, "binder") ||\n'
+          assert s.count(alt) == 1, "hooks.c: SE_SBGENFS-Liste nicht gefunden"
+          s = s.replace(alt, '\t    !strcmp(sb->s_type->name, "pstore") ||\n'
+                             '\t    !strcmp(sb->s_type->name, "bpf") ||\n'
+                             '\t    !strcmp(sb->s_type->name, "binder") ||\n')
+          open(p, "w").write(s)
+
+          # Firmware mit Kernel-Rechten lesen (upstream 581dd6983034,
+          # "firmware_loader: use kernel credentials when reading firmware").
+          # Sonst liest der Kernel die GPU-Firmware (a630_sqe, a618_gmu,
+          # a615_zap) mit den Rechten des ausloesenden Prozesses -> -13,
+          # erst der Umweg ueber ueventd klappt.
+          p = "drivers/base/firmware_class.c"
+          s = open(p).read()
+          alt = ("\tret = fw_get_filesystem_firmware(device, fw->priv);\n"
+                 "\tif (ret) {\n")
+          assert s.count(alt) == 1, "firmware_class.c: Aufruf nicht gefunden"
+          s = s.replace(alt,
+                 "\t/* sweet: mit Kernel-Credentials lesen (upstream 581dd6983034) */\n"
+                 "\tkern_cred = prepare_kernel_cred(NULL);\n"
+                 "\tif (!kern_cred) {\n\t\tret = -ENOMEM;\n\t\tgoto out;\n\t}\n"
+                 "\told_cred = override_creds(kern_cred);\n"
+                 "\tret = fw_get_filesystem_firmware(device, fw->priv);\n"
+                 "\trevert_creds(old_cred);\n"
+                 "\tput_cred(kern_cred);\n"
+                 "\tif (ret) {\n")
+          alt = "\tstruct firmware *fw = NULL;\n\tint ret;\n\n\tif (!firmware_p)\n"
+          assert s.count(alt) == 1, "firmware_class.c: Variablenblock nicht gefunden"
+          s = s.replace(alt, "\tstruct firmware *fw = NULL;\n"
+                             "\tconst struct cred *kern_cred, *old_cred;\n"
+                             "\tint ret;\n\n\tif (!firmware_p)\n")
+          if "#include <linux/cred.h>" not in s:
+              s = s.replace("#include <linux/security.h>\n",
+                            "#include <linux/security.h>\n#include <linux/cred.h>\n", 1)
+          open(p, "w").write(s)
+          PY
+          sed -n '/^enum bpf_cmd {/,/^};/p' include/uapi/linux/bpf.h
+          grep -n "FN(get_socket_uid)" -A8 include/uapi/linux/bpf.h
+          git diff --stat
+          git add -A
+          git commit -qm "sweet: BPF-uapi wie upstream, Vendor-Module laden, bpffs-Labels, Firmware mit Kernel-Rechten"
+
+      # ---------------------------------------------------------------
       - name: Upstream auf 4.14.190 (vorgefertigter Patch)
-        if: ${{ inputs.do_upstream }}
+        if: ${{ inputs.do_upstream && !inputs.minimal }}
         working-directory: kernel
         run: |
           # Xiaomi-Tree hat keine Stable-Historie -> kein git merge moeglich.
@@ -115,6 +321,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: exFAT-Treiber einbinden (ersetzt Vendor-exfat.ko)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -139,6 +346,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: MIUI-Scheduler-Hooks (MILLET/RTMM/MI_RECLAIM/MIGT) einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -186,6 +394,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: Strukturen wie im Stock-Kernel aufbauen (Vendor-Module)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -199,6 +408,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: mi-memory einbinden (DRAM-Groesse + UFS-Vendor/Health-Sysfs)
+        if: ${{ inputs.with_mi_memory && !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -219,8 +429,35 @@ jobs:
              ../repo/sweet/mi-memory/mv.h ../repo/sweet/mi-memory/Kconfig \
              ../repo/sweet/mi-memory/Makefile drivers/misc/mi-memory/
           git apply --whitespace=nowarn ../repo/sweet/patches/0007-mi-memory-hooks.patch
+          # NULL-Pointer-Absturz beim Lesen von /proc/mv (SystemUI, ~29 s) beheben
+          git apply --whitespace=nowarn ../repo/sweet/patches/0008-mi-memory-string-desc-null-fix.patch
           git add -A
           git commit -qm "drivers: mi-memory (DRAM-Groesse + UFS-Vendor/Health-Sysfs) einbinden"
+
+      # ---------------------------------------------------------------
+      - name: mi_exception_log einbinden (/dev/mi_exception_log fuer MIUI)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # MIUI 14 schreibt laufend nach /dev/mi_exception_log (Log auf dem
+          # Geraet: ~2200x "FileUtils: err open mi_exception_log errno=2");
+          # der Treiber fehlt in sweet-r-oss, im Stock-Kernel ist er drin.
+          mkdir -p drivers/misc/mi-log
+          cp ../repo/sweet/mi-log/mi_exception_log.c ../repo/sweet/mi-log/mi_exception_log.h \
+             ../repo/sweet/mi-log/Kconfig ../repo/sweet/mi-log/Makefile drivers/misc/mi-log/
+          echo 'obj-y += mi-log/' >> drivers/misc/Makefile
+          python3 -I - <<'PY'
+          p = "drivers/misc/Kconfig"
+          s = open(p).read()
+          i = s.rfind("endmenu")
+          assert i >= 0, "drivers/misc/Kconfig: endmenu nicht gefunden"
+          s = s[:i] + 'source "drivers/misc/mi-log/Kconfig"\n' + s[i:]
+          open(p, "w").write(s)
+          PY
+          tail -3 drivers/misc/Kconfig
+          git add -A
+          git commit -qm "drivers: mi_exception_log (MIUI-Ausnahmeprotokoll) einbinden"
 
       # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
@@ -230,14 +467,19 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS v2.4.0 (4.14) einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
+          # Nur der SUSFS-Kernteil (fs/susfs.c, include/linux/susfs*.h, Kconfig)
+          # hier anwenden. Die Hook-Verdrahtung (susfs_inline_hook_patches.sh)
+          # kommt bewusst ERST NACH "BakaSU einbinden": ihr kernel/sys.c-Hunk
+          # (ksu_handle_setresuid) prueft gezielt, ob drivers/kernelsu/ bereits
+          # existiert - ohne BakaSU wird dieser Hook sonst stillschweigend
+          # uebersprungen und BakaSUs eigener Build-Check
+          # (inline_hook_check.mk: "You lost ksu_handle_setresuid hook") bricht
+          # den Kernel-Build ab.
           git clone --depth=1 "$SUSFS_REPO" ../susfs
-          # 1) Hook-Aufrufe in die Kernelquellen schreiben (Inline-Hook-Modus).
-          cp ../susfs/Patches/susfs_inline_hook_patches.sh .
-          bash susfs_inline_hook_patches.sh
-          # 2) SUSFS-Kernteil (fs/susfs.c, include/linux/susfs*.h, Kconfig) anwenden.
           cp ../susfs/Patches/Patch/susfs_patch_to_4.14.patch .
           # --fuzz erlaubt leichte Kontext-Abweichungen gegenueber Vendor-Tree.
           if ! patch -p1 --fuzz=3 < susfs_patch_to_4.14.patch; then
@@ -248,6 +490,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: SUSFS-Hunk fdinfo.c an 4.14.190 anpassen
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -261,6 +504,7 @@ jobs:
 
       # ---------------------------------------------------------------
       - name: BakaSU einbinden
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -275,9 +519,26 @@ jobs:
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
             | bash -s -- ${REF:-}
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+          # SELinux-Regeln mit Dateinamen wirken auf 4.14 sonst nicht (Details im Skript).
+          # BakaSU haengt wegen dieser Aenderung "-dirty" an seinen Versionsnamen.
+          python3 -I ../repo/sweet/tools/bakasu_sepolicy_fix.py KernelSU/kernel/selinux/sepolicy.c
+
+      # ---------------------------------------------------------------
+      - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # Muss NACH "BakaSU einbinden" laufen: mehrere Hunks (u.a. der
+          # kernel/sys.c-Hunk fuer ksu_handle_setresuid) pruefen gezielt
+          # drivers/kernelsu/, um zu entscheiden, welche Hooks ueberhaupt
+          # noetig sind - ohne BakaSU werden sie sonst uebersprungen.
+          cp ../susfs/Patches/susfs_inline_hook_patches.sh .
+          bash susfs_inline_hook_patches.sh
 
       # ---------------------------------------------------------------
       - name: Kernel-API-Backports fuer BakaSU (path_umount, strncpy_from_user_nofault, seccomp)
+        if: ${{ inputs.with_backports && !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -297,7 +558,75 @@ jobs:
           fi
 
       # ---------------------------------------------------------------
+      - name: fgetpriority einbinden (in-tree, aerath-stuff; getpriority-Hiding)
+        if: ${{ !inputs.minimal && inputs.with_fgetpriority }}
+        working-directory: kernel
+        run: |
+          set -e
+          # fgetpriority (aerath-stuff) fest in den Kernel statt als loses LKM.
+          # So entsteht kein /data/adb/modules/fgetpriority-Ordner. Neuer Stand
+          # mit vereinfachter Erkennung (ohne isolated-uid-Checks) = Commit
+          # a02e9b3 (PR #22), entspricht dem Modul v0.0.4_cqfix2.
+          FGP_REV=a02e9b38495a9e6fddc6452e6ea7fc273e871c67
+          git init -q ../fgetpriority
+          git -C ../fgetpriority remote add origin https://github.com/aerath-stuff/fgetpriority.git
+          git -C ../fgetpriority fetch -q --filter=blob:none --no-tags origin "$FGP_REV"
+          git -C ../fgetpriority checkout -q --detach "$FGP_REV"
+          test "$(git -C ../fgetpriority rev-parse HEAD)" = "$FGP_REV"
+          mkdir -p drivers/fgetpriority
+          cp ../fgetpriority/kernel/{Kconfig,Makefile,main.c,kernel.h,arch.h,arm64_branch_patch.h,routine.h,routine_kp.c,routine_raw.c} drivers/fgetpriority/
+          # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig \
+            || sed -i '/^endmenu/i source "drivers/fgetpriority/Kconfig"' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile \
+            || printf '\n# fgetpriority (getpriority hiding)\nobj-$(CONFIG_FGETPRIORITY) += fgetpriority/\n' >> drivers/Makefile
+          test -f drivers/fgetpriority/main.c
+          grep -q 'drivers/fgetpriority/Kconfig' drivers/Kconfig
+          grep -q 'CONFIG_FGETPRIORITY' drivers/Makefile
+          git add -A
+          git commit -qm "drivers: fgetpriority built-in (aerath-stuff a02e9b3)"
+
+      - name: KHush einbinden (in-tree, 4.14-Port)
+        if: ${{ !inputs.minimal && inputs.with_khush }}
+        working-directory: kernel
+        env:
+          # prio-Hook nur, wenn KHush an UND fgetpriority aus ist. Sind beide an,
+          # uebernimmt fgetpriority das getpriority/setpriority/ioprio-Hiding, und
+          # KHush laeuft ohne prio-Hook (kein doppelter Hook).
+          KHUSH_PRIO: ${{ (inputs.with_khush && !inputs.with_fgetpriority) && '1' || '0' }}
+        run: |
+          set -e
+          # KHush (RabehX/KHush) in-tree: kernel-level App-/Ordner-Hiding ueber
+          # Binder+VFS. getpriority-Hiding uebernimmt KHush ueber den prio-Hook
+          # (KHUSH_PRIO), sofern fgetpriority nicht separat eingebaut ist.
+          # Laeuft NACH SUSFS/BakaSU und NACH fgetpriority:
+          # die KHush-Anker treffen andere Zeilen als die SUSFS-Hooks (verifiziert).
+          git clone --depth=1 https://github.com/RabehX/KHush.git ../khush
+          cp ../khush/patches/include/linux/khush.h include/linux/khush.h
+          mkdir -p drivers/khush
+          cp -r ../khush/core ../khush/patches/Kconfig ../khush/patches/Makefile \
+                ../khush/patches/khush_intree.c drivers/khush/
+          # clang ruft fuer __atomic_* sonst Hilfsfunktionen aus libgcc auf
+          # (__aarch64_ldadd4_acq_rel ...), die es im Kernel nicht gibt
+          printf '\nccflags-y += $(call cc-option,-mno-outline-atomics)\n' >> drivers/khush/Makefile
+          # Kconfig vor endmenu einhaengen (genau ein endmenu), Makefile anhaengen
+          grep -q 'drivers/khush/Kconfig' drivers/Kconfig \
+            || sed -i '/^endmenu/i source "drivers/khush/Kconfig"' drivers/Kconfig
+          grep -q 'CONFIG_KHUSH' drivers/Makefile \
+            || printf '\n# KHush (app/folder hiding)\nobj-$(CONFIG_KHUSH) += khush/\n' >> drivers/Makefile
+          # Hook-Punkte in 7 Kerneldateien setzen. Fail-loud: ein nicht passender
+          # Anker bricht den Build hier ab und nennt die Stelle im Log.
+          # KHUSH_PRIO steuert die getpriority/setpriority/ioprio-Hooks.
+          python3 ../repo/sweet/tools/khush_intree_hooks.py .
+          test -f drivers/khush/khush_intree.c
+          grep -q 'drivers/khush/Kconfig' drivers/Kconfig
+          grep -q 'CONFIG_KHUSH' drivers/Makefile
+          git add -A
+          git commit -qm "drivers: KHush in-tree (Binder+VFS hiding, 4.14-Port; ersetzt fgetpriority)"
+
+      # ---------------------------------------------------------------
       - name: NoMount einbinden (built-in)
+        if: ${{ !inputs.minimal }}
         working-directory: kernel
         run: |
           set -e
@@ -306,6 +635,116 @@ jobs:
           # ergaenzt fs/Makefile und fs/Kconfig.
           curl -fLsS "https://raw.githubusercontent.com/maxsteeel/nomount/dev/kernel/setup.sh" \
             | sh -s -- ${REF:-}
+
+      # ---------------------------------------------------------------
+      # Bau-Identitaet: /proc/version und uname muessen wie der Stock-Kernel
+      # aussehen. Ein Custom-Kernel verraet sich sonst durch "-dirty", den
+      # Runner-Host (runner@runnervm...), eine Hobby-Toolchain (Proton clang /
+      # GNU ld Ubuntu) und einen frischen Zeitstempel - genau das, was Bank-
+      # RASPs (Axis) als Root/Tamper werten. veux tarnt das, sweet bisher nicht.
+      # Darum die Stock-boot.img hier (vor dem Bau) holen und ihre Kennung lesen.
+      - name: Stock-boot.img aus Cache
+        id: stockcache
+        uses: actions/cache@v4
+        with:
+          path: stock/boot.img
+          key: sweet-stock-boot-${{ env.STOCK_ROM_VERSION }}-${{ inputs.stock_boot_url || 'rom' }}
+
+      - name: Stock-boot.img holen
+        if: steps.stockcache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        env:
+          CUSTOM_URL: ${{ inputs.stock_boot_url }}
+        run: |
+          set -e
+          mkdir -p stock
+          if [ -n "$CUSTOM_URL" ]; then
+            curl -fL --retry 4 --retry-all-errors -o /tmp/stock_dl "$CUSTOM_URL"
+            if [ "$(head -c 8 /tmp/stock_dl)" = "ANDROID!" ]; then
+              mv /tmp/stock_dl stock/boot.img
+            else
+              python3 -I -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); n=[x for x in z.namelist() if x.rsplit('/',1)[-1]=='boot.img']; open(sys.argv[2],'wb').write(z.read(n[0]))" /tmp/stock_dl stock/boot.img
+            fi
+          else
+            # Nur Zip-Verzeichnis + boot.img-Eintrag per HTTP-Range (ca. 30-60 MB
+            # statt 3,7 GB); Stuecke mit Wiederholung, CRC32 wird geprueft.
+            URLS=()
+            for h in $STOCK_ROM_HOSTS; do URLS+=("https://$h/$STOCK_ROM_VERSION/$STOCK_ROM_FILE"); done
+            python3 -I repo/sweet/tools/boot_aus_rom.py stock/boot.img "${URLS[@]}" || {
+              echo "::error::Stock-boot.img nicht aus dem ROM ladbar. Alternativ eigenen boot.img-Link im Feld stock_boot_url angeben."
+              exit 1; }
+          fi
+          [ "$(head -c 8 stock/boot.img)" = "ANDROID!" ] || { echo "::error::Stock-boot.img ungueltig"; exit 1; }
+          ls -l stock/boot.img
+          sha256sum stock/boot.img
+
+      - name: Stock-Kernel-Kennung auslesen (/proc/version-Vorlage)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          KVER="$(make -s kernelversion 2>/dev/null | tail -1)"
+          echo "Unsere KERNELVERSION: $KVER"
+          python3 -I - "$GITHUB_WORKSPACE/stock/boot.img" "$KVER" > /tmp/stockid.env <<'PY'
+          import gzip, struct, sys, re
+          boot = open(sys.argv[1], "rb").read()
+          kver = sys.argv[2]
+          ks, = struct.unpack_from("<I", boot, 8)
+          page, = struct.unpack_from("<I", boot, 36)
+          blob = boot[page:page + ks]
+          try:
+              img = gzip.decompress(blob)
+          except Exception:
+              img = blob
+          m = re.search(rb"Linux version [^\x00\n]{10,800}", img)
+          if not m:
+              sys.exit("FEHLER: kein 'Linux version'-Banner im Stock-Kernel gefunden")
+          banner = m.group().decode("latin-1").rstrip()
+          mm = re.match(r"Linux version (\S+) \(([^@]+)@([^)]+)\) \((.*)\) (#\d+.*)$", banner)
+          if not mm:
+              sys.exit("FEHLER: Stock-Banner nicht parsebar:\n" + banner)
+          rel, by, host, cc, utsver = mm.groups()
+          mv = re.match(r"#(\d+)\s+((?:SMP\s*)?(?:PREEMPT\s*)?)(.*)$", utsver)
+          if not mv:
+              sys.exit("FEHLER: UTS_VERSION nicht parsebar: " + utsver)
+          ver, ts = mv.group(1), mv.group(3).strip()
+          if not rel.startswith(kver):
+              sys.exit("FEHLER: Stock-Release %r beginnt nicht mit unserer Version %r" % (rel, kver))
+          out = [
+              "STOCK_BANNER=" + banner,
+              "SCM_SUFFIX=" + rel[len(kver):],
+              "KBUILD_BUILD_USER=" + by,
+              "KBUILD_BUILD_HOST=" + host,
+              "KBUILD_BUILD_VERSION=" + ver,
+              "KBUILD_BUILD_TIMESTAMP=" + ts,
+              "STOCK_LINUX_COMPILER=" + cc,
+          ]
+          sys.stdout.write("\n".join(out) + "\n")
+          PY
+          echo "--- Stock-Kennung (Vorlage) ---"; cat /tmp/stockid.env
+          cat /tmp/stockid.env >> "$GITHUB_ENV"
+
+      - name: Bau-Identitaet an Stock angleichen (.scmversion, mkcompile_h)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # 1) Release-Suffix exakt wie Stock, ohne -g<hash>/-dirty vom Runner.
+          #    CONFIG_LOCALVERSION wird in "defconfig ergaenzen" auf "" gesetzt,
+          #    CONFIG_LOCALVERSION_AUTO bleibt an -> setlocalversion nimmt den
+          #    Inhalt von .scmversion wortwoertlich und ueberspringt git
+          #    (damit entfaellt das verraeterische -dirty komplett).
+          rm -f localversion*
+          printf '%s' "$SCM_SUFFIX" > .scmversion
+          echo ".scmversion = '$(cat .scmversion)'"
+          # 2) Compiler-Zeichenkette in /proc/version auf Stock zwingen
+          #    (mkcompile_h bildet LINUX_COMPILER sonst aus $CC/$LD -> Proton clang).
+          F=scripts/mkcompile_h
+          grep -q 'STOCK_LINUX_COMPILER' "$F" || \
+            sed -i 's#"[$]CC_VERSION, [$]LD_VERSION"#"${STOCK_LINUX_COMPILER:-$CC_VERSION, $LD_VERSION}"#' "$F"
+          grep -q 'STOCK_LINUX_COMPILER' "$F" || { echo "::error::mkcompile_h-Patch nicht angewendet"; exit 1; }
+          git add -A
+          git commit -qm "sweet: Bau-Identitaet an Stock angleichen (uname/proc-version tarnen)"
 
       # ---------------------------------------------------------------
       - name: defconfig ergaenzen
@@ -318,10 +757,12 @@ jobs:
           # angehaengte DTBs. Die DTBs aus sweet-r-oss (Android R) duerfen
           # deshalb NICHT an unseren Kernel angehaengt werden.
           sed -i '/^CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE/d' "$CFG"
+          echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set" >> "$CFG"
+          if [ "${{ inputs.minimal }}" = "true" ]; then
+            echo "Minimal-Build: nur Stock-defconfig"; exit 0
+          fi
           {
-            echo "# CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE is not set"
             echo "CONFIG_KSU=y"
-            echo "CONFIG_KSU_MANUAL_HOOK=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
             echo "CONFIG_KSU_SUSFS=y"
@@ -345,9 +786,19 @@ jobs:
             echo "CONFIG_UFSHPB=y"
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
-            echo "CONFIG_MI_MEMORY_SYSFS=y"
+            echo "CONFIG_MI_EXCEPTION_LOG=y"
+            # fgetpriority / KHush nur, wenn der jeweilige Step sie eingebaut hat
+            if [ "${{ inputs.with_fgetpriority }}" = "true" ]; then echo "CONFIG_FGETPRIORITY=y"; fi
+            if [ "${{ inputs.with_khush }}" = "true" ]; then echo "CONFIG_KHUSH=y"; fi
+            if [ "${{ inputs.with_mi_memory }}" = "true" ]; then echo "CONFIG_MI_MEMORY_SYSFS=y"; fi
+            # Bau-Identitaet: Release-Suffix kommt ausschliesslich aus
+            # .scmversion (Stock-Suffix), nicht aus CONFIG_LOCALVERSION/-perf
+            # und nicht aus git (kein -g<hash>/-dirty). AUTO muss an bleiben,
+            # damit setlocalversion .scmversion ueberhaupt liest.
+            echo 'CONFIG_LOCALVERSION=""'
+            echo "CONFIG_LOCALVERSION_AUTO=y"
           } >> "$CFG"
-          echo "Ergaenzte Optionen:"; tail -20 "$CFG"
+          echo "Ergaenzte Optionen:"; tail -22 "$CFG"
 
       # ---------------------------------------------------------------
       - name: Kernel bauen
@@ -355,31 +806,91 @@ jobs:
         run: |
           set -e
           export ARCH=arm64 SUBARCH=arm64
+          # KBUILD_BUILD_USER/HOST/VERSION/TIMESTAMP und STOCK_LINUX_COMPILER
+          # kommen (ausser im minimal-Build) aus $GITHUB_ENV und tarnen die
+          # Bau-Identitaet in /proc/version und uname als Stock-Kernel.
+          echo "Bau-Identitaet: USER=${KBUILD_BUILD_USER:-<default>} HOST=${KBUILD_BUILD_HOST:-<default>} VERSION=${KBUILD_BUILD_VERSION:-<default>} TS='${KBUILD_BUILD_TIMESTAMP:-<default>}'"
           # Proton-ld ist zu alt fuer die glibc des Runners (.relr.dyn) ->
           # clang/bin ans ENDE des PATH, Host-Tools mit System-gcc bauen.
           # CC explizit setzen: auf dem Runner ist ein neueres System-clang vorinstalliert.
           export PATH="$PATH:$GITHUB_WORKSPACE/clang/bin"
+          # Linker: Stock-Kernel ist mit GNU ld gelinkt (binutils 2.27). LLD (System,
+          # v21) auf diesem 4.14-Tree ist der Hauptverdacht fuer den Sofort-Neustart
+          # (KASLR/RANDOMIZE_BASE-Relokationen) -> Standard jetzt GNU ld aus apt.
+          if [ "${{ inputs.linker }}" = "lld" ]; then KLD=ld.lld; else KLD=aarch64-linux-gnu-ld; fi
+          echo "Linker: $(command -v $KLD)"; $KLD --version | head -1
           # Host-Tools (scripts/unifdef.c u.a.) sind alter C-Code: neuere Runner-gcc
           # nutzen C23 ('constexpr' ist dort ein Schluesselwort) -> -std=gnu11.
           MAKE_ARGS=(-j"$(nproc)" O=out ARCH=arm64
-            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD=ld.lld HOSTCC=gcc HOSTCXX=g++
+            CC="$GITHUB_WORKSPACE/clang/bin/clang" LD="$KLD" HOSTCC=gcc HOSTCXX=g++
             HOSTCFLAGS="-fcommon -std=gnu11"
             CLANG_TRIPLE=aarch64-linux-gnu-
             CROSS_COMPILE=aarch64-linux-gnu-
             CROSS_COMPILE_ARM32=arm-linux-gnueabi-)
           # Ohne Upstream-Patch fehlt die Makefile-Korrektur fuer --prefix (as/ld):
-          if [ "${{ inputs.do_upstream }}" != "true" ]; then
+          if [ "${{ inputs.do_upstream && !inputs.minimal }}" != "true" ]; then
             MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
           make "${MAKE_ARGS[@]}" "$DEFCONFIG"
           make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
+          # Alles Belegte muss im abgebildeten Image (_text.._end) liegen
+          python3 -I ../repo/sweet/tools/vmlinux_pruefen.py out/vmlinux
           # Strukturen muessen zu den Vendor-Modulen der Stock-Firmware passen
-          if [ "${{ inputs.do_upstream }}" = "true" ]; then
+          if [ "${{ inputs.do_upstream && !inputs.minimal }}" = "true" ]; then
             python3 -I ../repo/sweet/tools/struktur_pruefen.py out/Module.symvers ../repo/sweet/tools/stock_crc.txt
           fi
 
       # ---------------------------------------------------------------
+      - name: Bau-Identitaet pruefen (Banner muss == Stock sein)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # linux_banner aus dem gebauten Image (das ist exakt der Text, den
+          # /proc/version zeigt und aus dem uname release/version stammen).
+          NEU="$(zcat out/arch/arm64/boot/Image.gz | strings | grep -m1 '^Linux version ' || true)"
+          echo "Neu:   $NEU"
+          echo "Stock: $STOCK_BANNER"
+          case "$NEU" in
+            *-dirty*) echo "::error::Kernel-Banner enthaelt -dirty"; exit 1;;
+          esac
+          case "$NEU" in
+            *runner*) echo "::error::Kernel-Banner enthaelt den Runner-Host"; exit 1;;
+          esac
+          if [ "$NEU" != "$STOCK_BANNER" ]; then
+            echo "::error::Kernel-Banner weicht vom Stock-Banner ab (siehe oben)"
+            exit 1
+          fi
+          echo "OK: /proc/version und uname sind byte-identisch mit dem Stock-Kernel"
+
+      # ---------------------------------------------------------------
+      - name: Namen bauen (veux-Schema)
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          # Fail-safe: die Benennung darf den Build nie abbrechen.
+          set +e
+          # Schema wie bei veux: sweet-<kernelver>-BakaSU<ver>-SUSFS<ver>-NoMount<ver>
+          # plus -fgetPriority<ver> und/oder -KHush<ver>, jeweils NUR wenn die
+          # Komponente wirklich eingebaut ist. Ist keine von beiden an, bleibt
+          # der Name ohne Zusatz (= die "ohne fgetPriority/KHush"-Variante).
+          V=$(grep -m1 '^VERSION =' Makefile | grep -oE '[0-9]+')
+          P=$(grep -m1 '^PATCHLEVEL =' Makefile | grep -oE '[0-9]+')
+          S=$(grep -m1 '^SUBLEVEL =' Makefile | grep -oE '[0-9]+')
+          KVER="${V}.${P}.${S}"
+          SUSFS_VER=$(grep -oE '"v[0-9][0-9.]*"' include/linux/susfs.h 2>/dev/null | tr -d '"' | head -1)
+          NOMOUNT_VER=$(grep -m1 '^version=' NoMount/module/module.prop 2>/dev/null | cut -d= -f2 | tr -d '\r')
+          KHUSH_VER=$(grep -oE '"v[0-9][0-9.]*"' ../khush/update.json 2>/dev/null | tr -d '"' | head -1)
+          # BakaSU-Versionscode aus dem Build-Output (../build.log, vom "Kernel bauen"-Step geteet)
+          BAKASU_VER=$(grep -oiE 'BakaSU version code:[[:space:]]*[0-9]+' ../build.log 2>/dev/null | grep -oE '[0-9]+' | tail -1)
+          KNAME="sweet-${KVER:-4.14.190}-BakaSU${BAKASU_VER:-unknown}-SUSFS${SUSFS_VER:-v2.4.0}-NoMount${NOMOUNT_VER:-v2.4.0}"
+          if [ "${{ inputs.with_fgetpriority }}" = "true" ]; then KNAME="${KNAME}-fgetPriorityv0.0.4"; fi
+          if [ "${{ inputs.with_khush }}" = "true" ]; then KNAME="${KNAME}-KHush${KHUSH_VER:-v0.1}"; fi
+          echo "KNAME=$KNAME" >> "$GITHUB_ENV"
+          echo "Artefaktname: $KNAME"
+          true
+
       - name: AnyKernel3-Zip packen
         working-directory: kernel
         run: |
@@ -401,7 +912,7 @@ jobs:
           # Minimale anykernel.sh fuer sweet (boot-Partition, kein A/B)
           {
             printf '%s\n' "properties() { '"
-            printf '%s\n' "kernel.string=sweet BakaSU+SUSFS+NoMount"
+            printf '%s\n' "kernel.string=${KNAME:-sweet BakaSU+SUSFS+NoMount}"
             printf '%s\n' "do.devicecheck=1"
             printf '%s\n' "do.modules=0"
             printf '%s\n' "do.systemless=1"
@@ -411,25 +922,136 @@ jobs:
             printf '%s\n' "device.name2=sweetin"
             printf '%s\n' "supported.versions="
             printf '%s\n' "'; }"
-            printf '%s\n' "block=/dev/block/bootdevice/by-name/boot;"
-            printf '%s\n' "is_slot_device=0;"
-            printf '%s\n' "ramdisk_compression=auto;"
+            printf '%s\n' "BLOCK=boot;"
+            printf '%s\n' "IS_SLOT_DEVICE=0;"
+            printf '%s\n' "RAMDISK_COMPRESSION=auto;"
             printf '%s\n' ". tools/ak3-core.sh;"
             printf '%s\n' "split_boot;"
             printf '%s\n' "flash_boot;"
           } > anykernel.sh
-          OUT="sweet-bakasu-susfs-nomount-$(date +%Y%m%d-%H%M).zip"
+          OUT="${KNAME}.zip"
           zip -r9 "../$OUT" . -x '.git*'
           echo "ZIP=$OUT" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------
+      # boot.img: Stock-boot.img als Vorlage, nur der Kernel wird ersetzt.
+      # Ramdisk, dtb-Abschnitt (Header v2) und Header-Felder bleiben Stock.
+      # (Die Stock-boot.img wurde bereits vor dem Bau geholt.)
+      - name: boot.img packen (magiskboot) und pruefen
+        env:
+          CUSTOM_URL: ${{ inputs.stock_boot_url }}
+        run: |
+          set -e
+          B="$GITHUB_WORKSPACE/bootimg"
+          rm -rf "$B" && mkdir -p "$B/arbeit"
+          # magiskboot (x86_64) aus der gepinnten Magisk-APK
+          curl -fsSL --retry 4 -o "$B/magisk.apk" \
+            "https://github.com/topjohnwu/Magisk/releases/download/$MAGISK_VERSION/Magisk-$MAGISK_VERSION.apk"
+          echo "$MAGISK_APK_SHA256  $B/magisk.apk" | sha256sum -c -
+          unzip -p "$B/magisk.apk" lib/x86_64/libmagiskboot.so > "$B/magiskboot"
+          chmod 0755 "$B/magiskboot"
+          cp stock/boot.img "$B/stock-boot.img"
+          IMG="$GITHUB_WORKSPACE/kernel/out/arch/arm64/boot/Image.gz"
+
+          cd "$B/arbeit"
+          # -n: nichts entpacken/neu packen -> Ramdisk bleibt byte-identisch
+          "$B/magiskboot" unpack -n "$B/stock-boot.img"
+          ls -l
+          [ -s dtb ] || { echo "::error::Stock-boot.img ohne dtb-Abschnitt"; exit 1; }
+          [ ! -e kernel_dtb ] || { echo "::error::Stock-Kernel mit angehaengten DTBs - unerwartet"; exit 1; }
+          cp "$IMG" kernel
+          "$B/magiskboot" repack -n "$B/stock-boot.img" "$B/boot.img"
+
+          cd "$GITHUB_WORKSPACE"
+          python3 -I repo/sweet/tools/boot_pruefen.py "$B/boot.img" "$B/stock-boot.img" "$IMG" | tee "$B/pruefung.txt"
+          grep -q '^BOOT_PRUEFUNG=OK' "$B/pruefung.txt"
+          if ! grep '^Stock-Kernel:' "$B/pruefung.txt" | grep -qF "$STOCK_KERNEL_STAMP"; then
+            if [ -n "$CUSTOM_URL" ]; then
+              echo "::warning::Stock-boot.img stammt nicht aus $STOCK_ROM_VERSION (eigene Vorlage)"
+            else
+              echo "::error::Stock-Kernel passt nicht zu $STOCK_ROM_VERSION"; exit 1
+            fi
+          fi
+
+          # Kontrolle: Stock-Kernel unveraendert durch dieselbe Pack-Kette.
+          # Byte-identisch zu Stock => das Packen ist nicht die Bootloop-Ursache.
+          mkdir -p "$B/kontrolle" && cd "$B/kontrolle"
+          "$B/magiskboot" unpack -n "$B/stock-boot.img" >/dev/null 2>&1
+          "$B/magiskboot" repack -n "$B/stock-boot.img" "$B/kontrolle-boot.img" >/dev/null 2>&1
+          cd "$GITHUB_WORKSPACE"
+          if cmp -s "$B/kontrolle-boot.img" "$B/stock-boot.img"; then
+            echo "KONTROLLE=byte-identisch zu Stock (Pack-Kette veraendert nichts)"
+          else
+            echo "KONTROLLE=ABWEICHUNG: $(cmp -l "$B/kontrolle-boot.img" "$B/stock-boot.img" | wc -l) Bytes verschieden"
+            cmp -l "$B/kontrolle-boot.img" "$B/stock-boot.img" | head -20 || true
+            cp "$B/kontrolle-boot.img" "${ZIP%.zip}-KONTROLLE-stockkernel-boot.img"
+          fi
+
+          BOOT="${ZIP%.zip}-boot.img"
+          cp "$B/boot.img" "$BOOT"
+          sha256sum "$ZIP" "$BOOT" | tee SHA256SUMS
+          echo "BOOT=$BOOT" >> "$GITHUB_ENV"
+
+      # ---------------------------------------------------------------
+      - name: Diagnose - Stock-Kernel vs. neuer Kernel (Header, Konfiguration)
+        continue-on-error: true
+        run: |
+          set -e
+          D="$GITHUB_WORKSPACE/diag"; mkdir -p "$D"
+          # Stock-Kernel aus dem Stock-boot.img entpacken
+          python3 -I - stock/boot.img "$D/stock-Image" <<'PY'
+          import gzip, struct, sys
+          d = open(sys.argv[1], "rb").read()
+          ks, = struct.unpack_from("<I", d, 8)
+          page, = struct.unpack_from("<I", d, 36)
+          open(sys.argv[2], "wb").write(gzip.decompress(d[page:page + ks]))
+          PY
+          zcat kernel/out/arch/arm64/boot/Image.gz > "$D/neu-Image"
+          # arm64-Image-Header: text_offset, image_size (inkl. BSS), flags
+          python3 -I - "$D/stock-Image" "$D/neu-Image" <<'PY'
+          import struct, sys
+          for f in sys.argv[1:]:
+              d = open(f, "rb").read(64)
+              to, isz, fl = struct.unpack_from("<QQQ", d, 8)
+              print(f"{f.rsplit('/',1)[-1]:12s} Datei={len(open(f,'rb').read()):>10} "
+                    f"text_offset=0x{to:x} image_size={isz} (0x{isz:x}) flags=0x{fl:x}")
+          PY
+          # Eingebettete Konfiguration (CONFIG_IKCONFIG) aus dem Stock-Kernel
+          if kernel/scripts/extract-ikconfig "$D/stock-Image" > "$D/stock.config" 2>/dev/null && [ -s "$D/stock.config" ]; then
+            echo "Stock-Konfiguration gefunden: $(grep -c '^CONFIG_' "$D/stock.config") Optionen"
+            kernel/scripts/diffconfig "$D/stock.config" kernel/out/.config > "$D/diffconfig.txt" || true
+            echo "Unterschiede gesamt: $(wc -l < "$D/diffconfig.txt")"
+            echo "--- nur im Stock an (bei uns aus/fehlend), Auszug ---"
+            grep -E '^-|^ .* y -> n' "$D/diffconfig.txt" | head -150 || true
+          else
+            echo "Stock-Kernel hat keine eingebettete Konfiguration (CONFIG_IKCONFIG aus)"
+            rm -f "$D/stock.config"
+          fi
+          cp kernel/out/.config "$D/neu.config"
+          # Symbolvergleich: was hat Xiaomis T-Kernel, was unserer nicht hat?
+          # (v.a. BPF-Helfer/-Features, die NetBpfLoad unter Android 13 braucht)
+          python3 -m venv /tmp/v2e && /tmp/v2e/bin/pip install -q git+https://github.com/marin-m/vmlinux-to-elf
+          /tmp/v2e/bin/kallsyms-finder "$D/stock-Image" > "$D/stock-kallsyms-roh.txt" 2>/dev/null || true
+          awk 'NF>=3 && $1 ~ /^[0-9a-fA-F]+$/ {print $3}' "$D/stock-kallsyms-roh.txt" | sort -u > "$D/stock-symbole.txt"
+          awk '{print $3}' kernel/out/System.map | sort -u > "$D/neu-symbole.txt"
+          comm -23 "$D/stock-symbole.txt" "$D/neu-symbole.txt" > "$D/nur-im-stock.txt"
+          comm -13 "$D/stock-symbole.txt" "$D/neu-symbole.txt" > "$D/nur-bei-uns.txt"
+          echo "Symbole Stock: $(wc -l < "$D/stock-symbole.txt"), neu: $(wc -l < "$D/neu-symbole.txt"), nur Stock: $(wc -l < "$D/nur-im-stock.txt")"
+          echo "--- nur im Stock, BPF/Netz-relevant ---"
+          grep -iE 'bpf|sk_storage|cgroup_sk|sock_ops|xdp|skb_.*(cgroup|uid|cookie)|ktime_get_boot|sockmap|devmap' "$D/nur-im-stock.txt" | head -150 || true
+          rm -f "$D/stock-Image" "$D/neu-Image" "$D/stock-kallsyms-roh.txt"
 
       # ---------------------------------------------------------------
       - name: Artefakte hochladen
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sweet-kernel
+          name: ${{ env.KNAME != '' && env.KNAME || format('sweet-kernel-{0}', env.VARIANT) }}
           path: |
             *.zip
+            *-boot.img
+            SHA256SUMS
+            diag/
             kernel/out/arch/arm64/boot/Image*
             build.log
           if-no-files-found: warn

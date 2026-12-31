@@ -1,0 +1,6 @@
+config MI_EXCEPTION_LOG
+	tristate "Xiaomi /dev/mi_exception_log"
+	default n
+	help
+	  Zeichengeraet /dev/mi_exception_log, in das MIUI Ausnahme-
+	  meldungen schreibt (Ringpuffer, 100 Eintraege a 1 KiB).

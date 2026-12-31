@@ -328,6 +328,22 @@ static void ufshpb_pre_req_compl_fn(struct request *req, blk_status_t error)
 	}
 
 	spin_lock_irqsave(&hpb->hpb_lock, flags);
+	/*
+	 * sweet: Manche UFS-Chips (z.B. Micron MT128GASAO4U21) lehnen den
+	 * HPB-WRITE-BUFFER-Vorab-Request mit ILLEGAL REQUEST ab - bei jedem
+	 * Multi-Chunk-Read erneut (tausende Fehlermeldungen pro Minute).
+	 * Dann Pre-Requests fuer diese LU abschalten: throttle_pre_req = 0 laesst
+	 * ufshpb_get_pre_req() leer laufen, ufshcd_queuecommand() liest normal
+	 * weiter (hpb_ctx_id = MAX). Einzel-Chunk-HPB-Reads bleiben aktiv;
+	 * per sysfs (throttle_pre_req) wieder einschaltbar.
+	 */
+	if (error && sshdr.sense_key == ILLEGAL_REQUEST &&
+	    hpb->throttle_pre_req) {
+		hpb->throttle_pre_req = 0;
+		dev_warn(hpb->ufsf->hba->dev,
+			 "ufshpb lu %d: pre_req vom Geraet abgelehnt (ILLEGAL REQUEST) - Multi-Chunk-Pre-Requests deaktiviert\n",
+			 hpb->lun);
+	}
 	ufshpb_put_pre_req(pre_req->hpb, pre_req);
 	spin_unlock_irqrestore(&hpb->hpb_lock, flags);
 
