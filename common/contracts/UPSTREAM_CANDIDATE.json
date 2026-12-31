@@ -25,16 +25,16 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 3,
+      "ahead": 14,
       "base": "4ccbfff022d30158990098e915066f10dc273534",
       "changed": true,
-      "commit": "177b01445693d697d8d0bfb03b9a07debbdd9053",
+      "commit": "e2a78aaaa089afe856797f5606aef766834a5ef3",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
-      "local_version": 4654,
+      "local_version": 4665,
       "ref": "refs/heads/main",
       "review_reasons": [],
       "review_required": false,
@@ -44,13 +44,13 @@
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35354"
+      "version": "35365"
     },
     "susfs": {
-      "ahead": 4,
+      "ahead": 7,
       "base": "86dbc9443827a56581d2dbdfc3e271a227b00e60",
       "changed": true,
-      "commit": "99c1d7bbc2464dd6744e337ab783f33caabd1763",
+      "commit": "ef849bc5aa4248387153e260cf0477b0cf205375",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "8773d30221f1e5d9acb27bac0d30dc5ff64b8278",
@@ -116,6 +116,34 @@
       "reason": "source integration is checked by the weekly V4 build",
       "status": "SKIPPED"
     },
+    "5.4.280": {
+      "compile_performed": false,
+      "device_pass_inferred": false,
+      "kernel": "5.4.280",
+      "reason": "source integration is checked by the weekly V4 build",
+      "status": "SKIPPED"
+    },
+    "5.4.284": {
+      "compile_performed": false,
+      "device_pass_inferred": false,
+      "kernel": "5.4.284",
+      "reason": "source integration is checked by the weekly V4 build",
+      "status": "SKIPPED"
+    },
+    "5.4.286": {
+      "compile_performed": false,
+      "device_pass_inferred": false,
+      "kernel": "5.4.286",
+      "reason": "source integration is checked by the weekly V4 build",
+      "status": "SKIPPED"
+    },
+    "5.4.289": {
+      "compile_performed": false,
+      "device_pass_inferred": false,
+      "kernel": "5.4.289",
+      "reason": "source integration is checked by the weekly V4 build",
+      "status": "SKIPPED"
+    },
     "5.4.292": {
       "compile_performed": false,
       "device_pass_inferred": false,
@@ -154,7 +182,7 @@
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "ae06589172bbe5ca3c669562e6686561dddd4077",
+  "repository_sha": "bb5b40021198fad0dcc1e7139b732b5b190ea5b9",
   "review_reasons": [],
   "review_required": false,
   "schema": 1,
