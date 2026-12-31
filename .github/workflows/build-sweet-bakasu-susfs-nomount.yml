@@ -519,6 +519,9 @@ jobs:
           curl -fLsS "https://raw.githubusercontent.com/Baka-SU/BakaSU/main/kernel/setup.sh" \
             | bash -s -- ${REF:-}
           echo "KSU-Version:"; grep -R "KSU_VERSION" KernelSU/kernel/Kbuild | head -2
+          # SELinux-Regeln mit Dateinamen wirken auf 4.14 sonst nicht (Details im Skript).
+          # BakaSU haengt wegen dieser Aenderung "-dirty" an seinen Versionsnamen.
+          python3 -I ../repo/sweet/tools/bakasu_sepolicy_fix.py KernelSU/kernel/selinux/sepolicy.c
 
       # ---------------------------------------------------------------
       - name: SUSFS Inline-Hook-Verdrahtung (nach BakaSU)
