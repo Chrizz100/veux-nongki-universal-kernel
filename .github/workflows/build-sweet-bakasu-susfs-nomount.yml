@@ -460,6 +460,23 @@ jobs:
           git commit -qm "drivers: mi_exception_log (MIUI-Ausnahmeprotokoll) einbinden"
 
       # ---------------------------------------------------------------
+      - name: FocalTech-Touch, Ladechip LN8000 und MIUI-Speichererweiterung einbinden
+        if: ${{ !inputs.minimal }}
+        working-directory: kernel
+        run: |
+          set -e
+          # Im Stock-Kernel (V14.0.9.0) aktiv, in sweet-r-oss aber nicht enthalten:
+          # - zweiter Touchscreen FocalTech FT3658U: ohne Treiber reagiert der
+          #   Bildschirm auf Geraeten mit diesem Panel nicht
+          # - zweiter Ladechip LN8000 (Alternative zum BQ2597x)
+          # - Speichererweiterung (zram mit Auslagerung, MIUI-Schnittstellen)
+          # Herkunft und Anpassungen: sweet/patches/README.md (0010, 0011)
+          git apply --whitespace=nowarn ../repo/sweet/patches/0010-focaltech-touch-ln8000.patch
+          git apply --whitespace=nowarn ../repo/sweet/patches/0011-miui-speichererweiterung.patch
+          git add -A
+          git commit -qm "sweet: FocalTech-Touch, LN8000, MIUI-Speichererweiterung"
+
+      # ---------------------------------------------------------------
       - name: Toolchain (proton-clang)
         run: |
           git clone --depth=1 "$CLANG_REPO" clang
@@ -761,7 +778,10 @@ jobs:
           if [ "${{ inputs.minimal }}" = "true" ]; then
             echo "Minimal-Build: nur Stock-defconfig"; exit 0
           fi
+          # Befehlszeile wie im Stock-Kernel
+          sed -i '/^CONFIG_CMDLINE=/d' "$CFG"
           {
+            echo 'CONFIG_CMDLINE="ramoops_memreserve=4M cgroup_disable=pressure"'
             echo "CONFIG_KSU=y"
             echo "CONFIG_KALLSYMS=y"
             echo "CONFIG_KALLSYMS_ALL=y"
@@ -787,6 +807,10 @@ jobs:
             echo "CONFIG_UFSTW=y"
             echo "CONFIG_SCSI_SKHPB=y"
             echo "CONFIG_MI_EXCEPTION_LOG=y"
+            echo "CONFIG_TOUCHSCREEN_FTS_K6=y"
+            echo "CONFIG_CHARGER_LN8000=y"
+            echo "CONFIG_ZRAM_WRITEBACK=y"
+            echo "CONFIG_MIUI_ZRAM_MEMORY_TRACKING=y"
             # fgetpriority / KHush nur, wenn der jeweilige Step sie eingebaut hat
             if [ "${{ inputs.with_fgetpriority }}" = "true" ]; then echo "CONFIG_FGETPRIORITY=y"; fi
             if [ "${{ inputs.with_khush }}" = "true" ]; then echo "CONFIG_KHUSH=y"; fi
@@ -832,6 +856,18 @@ jobs:
             MAKE_ARGS+=("GCC_TOOLCHAIN_DIR=$GITHUB_WORKSPACE/clang/bin/aarch64-linux-gnu-")
           fi
           make "${MAKE_ARGS[@]}" "$DEFCONFIG"
+          # Kconfig verwirft unbekannte Optionen stillschweigend -> Treiber fuer
+          # Touch (beide Varianten), Laden (beide Varianten) usw. hier pruefen
+          if [ "${{ inputs.minimal }}" != "true" ]; then
+            FEHLT=0
+            for O in TOUCHSCREEN_GOODIX_GTX9896_I2C TOUCHSCREEN_FTS_K6 BQ2597X_CHARGE_PUMP \
+                     CHARGER_LN8000 INPUT_AW8624_HAPTIC ZRAM_WRITEBACK MIUI_ZRAM_MEMORY_TRACKING \
+                     EXFAT_FS MIGT UFSFEATURE KSU KSU_SUSFS NOMOUNT; do
+              grep -q "^CONFIG_$O=y" out/.config || { echo "::error::CONFIG_$O fehlt"; FEHLT=1; }
+            done
+            [ "$FEHLT" = 0 ] || exit 1
+            echo "GERAETETREIBER=OK (beide Touchscreens, beide Ladechips, Vibration, Speichererweiterung)"
+          fi
           make "${MAKE_ARGS[@]}" 2>&1 | tee ../build.log
           ls -lh out/arch/arm64/boot/
           # Alles Belegte muss im abgebildeten Image (_text.._end) liegen
