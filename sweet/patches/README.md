@@ -66,3 +66,21 @@ Beleg: genksyms-CRCs aus dem originalen boot.img (V14.0.9.0.TKFMIXM; Indien V14.
 gleich). `sweet/tools/struktur_pruefen.py` vergleicht sie bei jedem Bau. Uebrig bleiben nur
 Unterschiede in Block-, BPF- und fscrypt-Strukturen; Audio, WLAN und Fingerabdruck benutzen
 sie nur als Zeiger.
+
+## 0010-focaltech-touch-ln8000.patch: zweiter Touchscreen, zweiter Ladechip
+
+Das sweet wird mit unterschiedlichen Bauteilen ausgeliefert. Der Stock-Kernel hat Treiber fuer
+beide Varianten, `sweet-r-oss` nur fuer Goodix GT9896 und BQ2597x. Quelle der fehlenden Treiber:
+crdroidandroid/android_kernel_xiaomi_sm6150, Commit `e03e5ba2`. Anpassungen:
+
+- Bildschirm-Benachrichtigung auf die Schnittstelle von `sweet-r-oss` (`drm_notifier.h`)
+- automatisches Aktualisieren der Touch-Firmware ausgeschaltet (`FTS_AUTO_UPGRADE_EN 0`)
+
+## 0011-miui-speichererweiterung.patch
+
+zram-Treiber mit Auslagerung und den MIUI-Schnittstellen. Quelle: Xiaomi,
+MiCode/Xiaomi_Kernel_OpenSource, Zweig `sunstone-u-oss` (5.4), zurueckgebaut auf 4.14. Dabei
+behoben: Speicherleck und Absturz beim Lesen von `pages_life` nach einem Reset, falscher
+Rueckgabewert beim Schreiben. Die Ausgabe von `mm_stat` ist wie im Stock-Kernel (11 Spalten).
+
+Stand: im Emulator geprueft, noch nicht auf einem Geraet.
