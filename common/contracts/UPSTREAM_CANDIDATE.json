@@ -25,16 +25,16 @@
       "version_kind": "base-version-dynamic-commit-count"
     },
     "resukisu": {
-      "ahead": 14,
+      "ahead": 15,
       "base": "4ccbfff022d30158990098e915066f10dc273534",
       "changed": true,
-      "commit": "e2a78aaaa089afe856797f5606aef766834a5ef3",
+      "commit": "fb554f32da6171611ef8f99350a593e752d17979",
       "compatibility_errors": [],
       "component_gate": true,
       "current_commit": "591cb52819a0c2fb5f4e3d1cf239eba5a201a842",
       "fast_forward_from_current": true,
       "historical_base_is_ancestor": true,
-      "local_version": 4665,
+      "local_version": 4666,
       "ref": "refs/heads/main",
       "review_reasons": [],
       "review_required": false,
@@ -44,7 +44,7 @@
       "tag": "v1.0.0",
       "uapi": 7,
       "url": "https://github.com/ReSukiSU/ReSukiSU.git",
-      "version": "35365"
+      "version": "35366"
     },
     "susfs": {
       "ahead": 7,
@@ -182,7 +182,7 @@
   },
   "note": "PASS means source/integration gates accept the candidate. REVIEW_REQUIRED means a declared interface/version generation changed and must be explicitly reviewed before a manual build is allowed. No status proves that the kernel compiles; only a manually started compile can prove that.",
   "package_performed": false,
-  "repository_sha": "bb5b40021198fad0dcc1e7139b732b5b190ea5b9",
+  "repository_sha": "4b58846b5683543385c47244c6de9147c18cd5bd",
   "review_reasons": [],
   "review_required": false,
   "schema": 1,
